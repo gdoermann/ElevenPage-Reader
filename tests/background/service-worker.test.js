@@ -2548,6 +2548,89 @@ describe('audio cache in playback', () => {
     }
   });
 
+  describe('races with a slow cache', () => {
+    const deferred = () => {
+      let resolve;
+      const promise = new Promise((r) => { resolve = r; });
+      return { promise, resolve };
+    };
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const clipFor = (label) => ({ audioBase64: label, alignment: { characters: [], character_start_times_seconds: [], character_end_times_seconds: [] } });
+    let sendMessageImpl;
+
+    beforeEach(async () => {
+      sendMessageImpl = chromeMock.tabs.sendMessage.getMockImplementation();
+      await serviceWorkerModule.updatePlaybackState({ status: 'playing', autoContinue: true, currentParagraphIndex: 0, totalParagraphs: 3 });
+    });
+
+    afterEach(() => {
+      chromeMock.tabs.sendMessage.mockImplementation(sendMessageImpl);
+      chromeMock.tabs.get.mockImplementation(async (id) => ({ id, incognito: false }));
+      serviceWorkerModule.setAudioCache(undefined);
+    });
+
+    it('never stores an incognito paragraph when playback moves to a normal tab mid-request', async () => {
+      chromeMock.tabs.get.mockImplementation(async (id) => ({ id, incognito: id === 8 }));
+      const reply = deferred();
+      chromeMock.tabs.sendMessage.mockImplementation((tabId, message) => {
+        if (message.type === 'getNextParagraph') return reply.promise;
+        return Promise.resolve();
+      });
+      const cache = { get: vi.fn(async () => undefined), put: vi.fn() };
+      serviceWorkerModule.setAudioCache(cache);
+      serviceWorkerModule.setAudioContextTabId(8);
+
+      const preload = serviceWorkerModule.initiatePreload(0);
+      serviceWorkerModule.setAudioContextTabId(3);
+      reply.resolve({ success: true, text: 'Private next paragraph.', paragraphIndex: 1 });
+      await preload;
+
+      expect(cache.get).not.toHaveBeenCalled();
+      expect(cache.put).not.toHaveBeenCalled();
+    });
+
+    it('a late cache hit for the old page does not replace the new page preload', async () => {
+      const oldHit = deferred();
+      chromeMock.tabs.sendMessage.mockImplementation((tabId, message) => {
+        if (message.type === 'getNextParagraph') return Promise.resolve({ success: true, text: `Tab ${tabId} next.`, paragraphIndex: 1 });
+        return Promise.resolve();
+      });
+      serviceWorkerModule.setAudioCache({
+        get: (key) => (key.includes('Tab 3 next.') ? oldHit.promise : Promise.resolve(clipFor('NEW'))),
+        put: vi.fn()
+      });
+
+      serviceWorkerModule.setAudioContextTabId(3);
+      const oldPreload = serviceWorkerModule.initiatePreload(0);
+      await tick();
+      serviceWorkerModule.clearPreloadState();
+      serviceWorkerModule.setAudioContextTabId(4);
+      await serviceWorkerModule.initiatePreload(0);
+      oldHit.resolve(clipFor('OLD'));
+      await oldPreload;
+
+      expect(serviceWorkerModule.getPreloadState().audioData).toBe('NEW');
+    });
+
+    it('Stop while waiting on the next paragraph does not start playing again', async () => {
+      const hit = deferred();
+      serviceWorkerModule.setAudioCache({ get: () => hit.promise, put: vi.fn() });
+      serviceWorkerModule.setAudioContextTabId(3);
+
+      const preload = serviceWorkerModule.initiatePreload(0);
+      await tick();
+      const ended = serviceWorkerModule.handleAudioEnded();
+      await tick();
+      await serviceWorkerModule.handleStop();
+      tabMessages = [];
+      hit.resolve(clipFor('LATE'));
+      await Promise.allSettled([preload, ended]);
+
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+      expect(tabMessages.filter((m) => m.message.type === 'getNextParagraph')).toEqual([]);
+    });
+  });
+
   it('requests again for a different voice', async () => {
     await serviceWorkerModule.handlePlay({ tabId: 3, text: 'Voice specific text.', paragraphIndex: 0 });
     await serviceWorkerModule.handleStop();

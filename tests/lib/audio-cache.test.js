@@ -86,4 +86,15 @@ describe('audio cache', () => {
 
     expect(await cache.get(key)).toEqual(clip('Retry'));
   });
+
+  it('does not store a clip larger than the whole cache', async () => {
+    const cache = createAudioCache({ indexedDB, maxBytes: 450 });
+    const key = (t) => audioCacheKey({ text: t, voiceId: 'v', modelId: 'm' });
+    await cache.put(key('small'), clip('small', 100));
+
+    await cache.put(key('huge'), clip('huge', 600));
+
+    expect(await cache.get(key('huge'))).toBeUndefined();
+    expect(await cache.get(key('small'))).toBeDefined();
+  });
 });

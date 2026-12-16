@@ -103,8 +103,10 @@ async function initiatePreload(currentParagraphIndex) {
     return;
   }
 
-  // Don't preload if no active tab
-  if (!audioContext.tabId) {
+  // Captured once: the text and its privacy belong to this tab even if
+  // playback moves to another tab while the request is out
+  const { tabId } = audioContext;
+  if (!tabId) {
     return;
   }
 
@@ -115,12 +117,17 @@ async function initiatePreload(currentParagraphIndex) {
   preloadState.abortController = new AbortController();
   preloadState.paragraphIndex = nextIndex;
 
+  const controller = preloadState.abortController;
+
   // Request next paragraph text from content script
   try {
-    const response = await chrome.tabs.sendMessage(audioContext.tabId, {
+    const response = await chrome.tabs.sendMessage(tabId, {
       type: MessageType.GET_NEXT_PARAGRAPH,
       paragraphIndex: nextIndex
     });
+    if (preloadState.abortController !== controller) {
+      return;
+    }
 
     if (!response?.success || !response?.text) {
       clearPreloadState();
@@ -128,12 +135,14 @@ async function initiatePreload(currentParagraphIndex) {
     }
 
     // Start preloading audio
-    preloadState.pendingRequest = preloadAudio(response.text, nextIndex);
+    preloadState.pendingRequest = preloadAudio(response.text, nextIndex, tabId);
     await preloadState.pendingRequest;
 
   } catch (error) {
     console.log('Preload failed, will load on-demand:', error.message);
-    clearPreloadState();
+    if (preloadState.abortController === controller) {
+      clearPreloadState();
+    }
   }
 }
 
@@ -175,6 +184,8 @@ async function speak(apiKey, text, voiceId, { signal, tabId } = {}) {
       cache.get(key),
       new Promise((resolve) => setTimeout(resolve, CACHE_READ_TIMEOUT_MS))
     ]);
+    // A hit must not outlive a cancelled request the way a fetch would not
+    signal?.throwIfAborted();
     if (cached) return cached;
   }
 
@@ -188,7 +199,10 @@ async function speak(apiKey, text, voiceId, { signal, tabId } = {}) {
  * @param {string} text - Paragraph text
  * @param {number} paragraphIndex - Paragraph index
  */
-async function preloadAudio(text, paragraphIndex) {
+async function preloadAudio(text, paragraphIndex, tabId = audioContext.tabId) {
+  // Only the preload that owns the current controller may fill or clear it
+  const controller = preloadState.abortController;
+  const isCurrent = () => preloadState.abortController === controller && preloadState.paragraphIndex === paragraphIndex;
   const apiKey = await getFromStorage(STORAGE_KEYS.API_KEY);
   const voiceId = await getFromStorage(STORAGE_KEYS.SELECTED_VOICE_ID);
 
@@ -198,19 +212,19 @@ async function preloadAudio(text, paragraphIndex) {
 
   try {
     const response = await speak(apiKey, text, voiceId, {
-      signal: preloadState.abortController?.signal,
-      tabId: audioContext.tabId
+      signal: controller?.signal,
+      tabId
     });
 
     // Store in preload cache (only if still relevant)
-    if (preloadState.paragraphIndex === paragraphIndex) {
+    if (isCurrent()) {
       preloadState.audioData = response.audioBase64;
       preloadState.alignmentData = response.alignment;
       preloadState.pendingRequest = null;
     }
   } catch (error) {
     // Clear preload state on error
-    if (preloadState.paragraphIndex === paragraphIndex) {
+    if (isCurrent()) {
       clearPreloadState();
     }
     throw error;
@@ -492,7 +506,7 @@ async function handlePlay(payload) {
 
   try {
     // Request TTS from ElevenLabs API
-    const response = await speak(apiKey, text, voiceId, { signal, tabId: audioContext.tabId });
+    const response = await speak(apiKey, text, voiceId, { signal, tabId });
 
     // A newer play or stop request took over while audio was generating
     if (generation !== playbackGeneration) {
@@ -965,13 +979,15 @@ async function requestAndPlayParagraph(paragraphIndex) {
   });
 
   // Request paragraph text from content script
-  if (!audioContext.tabId) {
+  // The tab that answers is the tab the text belongs to
+  const { tabId } = audioContext;
+  if (!tabId) {
     await handleStop();
     return { success: false, error: 'No active tab' };
   }
 
   try {
-    const response = await chrome.tabs.sendMessage(audioContext.tabId, {
+    const response = await chrome.tabs.sendMessage(tabId, {
       type: MessageType.GET_NEXT_PARAGRAPH,
       paragraphIndex
     });
@@ -983,7 +999,7 @@ async function requestAndPlayParagraph(paragraphIndex) {
 
     // Play the paragraph
     return handlePlay({
-      tabId: audioContext.tabId,
+      tabId,
       text: response.text,
       paragraphIndex
     });
@@ -1000,7 +1016,9 @@ async function requestAndPlayParagraph(paragraphIndex) {
  * @returns {Promise<void>}
  */
 async function requestNextParagraph(paragraphIndex) {
-  if (!audioContext.tabId) {
+  // The tab that answers is the tab the text belongs to
+  const { tabId } = audioContext;
+  if (!tabId) {
     await handleStop();
     return;
   }
@@ -1011,12 +1029,12 @@ async function requestNextParagraph(paragraphIndex) {
   };
 
   try {
-    const response = await chrome.tabs.sendMessage(audioContext.tabId, message);
+    const response = await chrome.tabs.sendMessage(tabId, message);
 
     if (response && response.success && response.text) {
       // Initiate playback of the next paragraph
       await handlePlay({
-        tabId: audioContext.tabId,
+        tabId,
         text: response.text,
         paragraphIndex: response.paragraphIndex
       });
@@ -1062,8 +1080,11 @@ async function handleAudioEnded() {
   } else if (preloadState.paragraphIndex === nextIndex && preloadState.pendingRequest) {
     // Wait for pending preload to complete
     await updatePlaybackState({ status: PlaybackStatus.LOADING });
+    // Stop or a new play while waiting supersedes this continuation
+    const generation = playbackGeneration;
     try {
       await preloadState.pendingRequest;
+      if (generation !== playbackGeneration) return;
       if (preloadState.audioData) {
         await playPreloadedAudio(nextIndex);
       } else {
@@ -1071,6 +1092,7 @@ async function handleAudioEnded() {
         await requestNextParagraph(nextIndex);
       }
     } catch (error) {
+      if (generation !== playbackGeneration) return;
       // Preload failed, fall back to on-demand
       console.log('Preload request failed, falling back to on-demand:', error.message);
       await requestNextParagraph(nextIndex);

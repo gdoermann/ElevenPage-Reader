@@ -50,6 +50,10 @@ const EXCLUDED_SELECTORS = [
   'header',
   'footer',
   'aside',
+  '[role="navigation"]',
+  '[role="banner"]',
+  '[role="contentinfo"]',
+  'pre',
   '.sidebar',
   '.navigation',
   '.menu',
@@ -70,7 +74,8 @@ function splitIntoSentences(text) {
 
   // Match sentences ending with . ! ? followed by space or end of string
   // Also handles abbreviations and decimal numbers somewhat
-  const sentenceRegex = /[^.!?]*[.!?]+(?:\s|$)|[^.!?]+$/g;
+  // A period only ends a sentence before whitespace or the end, so 3.14 stays whole
+  const sentenceRegex = /[^]*?[.!?]+(?=\s|$)|[^]+$/g;
   const matches = text.match(sentenceRegex);
 
   if (!matches) {
@@ -192,7 +197,44 @@ function buildTextIndex(range) {
     }
   }
 
-  return { text: chars.join(''), positions };
+  return dropUnspoken(chars.join(''), positions);
+}
+
+// Noise when read aloud: citation markers such as [1], [2, 3] or
+// [citation needed], and web addresses. A trailing period stays with the sentence.
+const UNSPOKEN = /\[(?:\d+(?:\s*[,\u2013-]\s*\d+)*|citation needed)\]|\b(?:https?:\/\/|www\.)\S*[^\s.,;:!?)\]]/gi;
+
+/**
+ * Removes unspoken spans from indexed text, keeping each remaining
+ * character's DOM position so highlighting still lands on the page text
+ * @param {string} text
+ * @param {Array<{node: Text, offset: number}>} positions
+ * @returns {{text: string, positions: Array<{node: Text, offset: number}>}}
+ */
+function dropUnspoken(text, positions) {
+  const keep = new Array(text.length).fill(true);
+  for (const match of text.matchAll(UNSPOKEN)) {
+    keep.fill(false, match.index, match.index + match[0].length);
+  }
+  const chars = [];
+  const kept = [];
+  for (let i = 0; i < text.length; i++) {
+    if (!keep[i]) continue;
+    const ch = text[i];
+    if (ch === ' ' && (chars.length === 0 || chars.at(-1) === ' ')) continue;
+    // "large [1]." would leave "large ." behind
+    if (/[.,;:!?]/.test(ch) && !keep[i - 1] && chars.at(-1) === ' ') {
+      chars.pop();
+      kept.pop();
+    }
+    chars.push(ch);
+    kept.push(positions[i]);
+  }
+  if (chars.at(-1) === ' ') {
+    chars.pop();
+    kept.pop();
+  }
+  return { text: chars.join(''), positions: kept };
 }
 
 /**
