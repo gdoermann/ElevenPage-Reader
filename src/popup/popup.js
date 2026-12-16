@@ -257,9 +257,19 @@ class PopupController {
    * selected, even when the list fails to load or no longer offers it.
    */
   async loadModels() {
-    const stored = await chrome.storage.local.get([STORAGE_KEYS.SELECTED_MODEL_ID]);
-    const savedId = stored[STORAGE_KEYS.SELECTED_MODEL_ID] || DEFAULTS[STORAGE_KEYS.SELECTED_MODEL_ID];
+    // A newer call (after a key change) replaces this one's results
+    const request = this.modelRequest = (this.modelRequest ?? 0) + 1;
     const select = this.elements.modelSelect;
+    select.disabled = true;
+    let stored;
+    try {
+      stored = await chrome.storage.local.get([STORAGE_KEYS.SELECTED_MODEL_ID]);
+    } catch (error) {
+      console.warn('ElevenPage Reader: could not read the saved model', error);
+      return;
+    }
+    if (request !== this.modelRequest) return;
+    const savedId = stored[STORAGE_KEYS.SELECTED_MODEL_ID] || DEFAULTS[STORAGE_KEYS.SELECTED_MODEL_ID];
     const option = (value, label) => {
       const element = document.createElement('option');
       element.value = value;
@@ -270,7 +280,7 @@ class PopupController {
     select.value = savedId;
 
     const response = await this.sendMessage(MessageType.GET_MODELS, {}).catch(() => null);
-    if (!response?.success) return;
+    if (request !== this.modelRequest || !response?.success) return;
     const models = response.models.map(({ model_id, name }) => option(model_id, name));
     if (!response.models.some(({ model_id }) => model_id === savedId)) {
       models.push(option(savedId));

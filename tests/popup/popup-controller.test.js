@@ -163,4 +163,40 @@ describe('PopupController model picker', () => {
 
     expect(document.getElementById('model-select').value).toBe('eleven_turbo_v2_5');
   });
+
+  it('ignores a model list that arrives after a newer one', async () => {
+    setup({ apiKey: 'sk_test_key_12345678', selectedVoiceId: 'vA' });
+    const send = global.chrome.runtime.sendMessage;
+    const pending = [];
+    global.chrome.runtime.sendMessage = vi.fn((message, callback) => (
+      message.type === 'getModels' ? pending.push(callback) : send(message, callback)
+    ));
+    const { PopupController } = await import('../../src/popup/popup.js');
+    const controller = new PopupController();
+    await controller.init();
+    controller.loadModels();
+    await flush();
+
+    pending[1]({ success: true, models: [{ model_id: 'new_model', name: 'New' }] });
+    await flush();
+    pending[0]({ success: true, models: [{ model_id: 'old_model', name: 'Old' }] });
+    await flush();
+
+    const select = document.getElementById('model-select');
+    expect([...select.options].map((o) => o.value)).toContain('new_model');
+    expect([...select.options].map((o) => o.value)).not.toContain('old_model');
+  });
+
+  it('disables the picker when the saved model cannot be read', async () => {
+    setup({ apiKey: 'sk_test_key_12345678', selectedVoiceId: 'vA' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    const controller = new PopupController();
+    await controller.init();
+    await flush();
+    global.chrome.storage.local.get = vi.fn(() => Promise.reject(new Error('storage gone')));
+
+    await controller.loadModels();
+
+    expect(document.getElementById('model-select').disabled).toBe(true);
+  });
 });
