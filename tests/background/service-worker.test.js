@@ -2398,3 +2398,21 @@ describe('PLAY without text', () => {
     expect(tabMessages).toContainEqual({ tabId: 9, message: { type: 'startReading' } });
   });
 });
+
+describe('state broadcast with a tab that never answers', () => {
+  it('reaches every other tab and finishes', async () => {
+    tabMessages = [];
+    chromeMock.tabs.query.mockResolvedValueOnce([{ id: 1 }, { id: 2 }]);
+    // A frozen background tab holds its message until it wakes up
+    chromeMock.tabs.sendMessage.mockImplementationOnce(() => new Promise(() => {}));
+
+    const done = serviceWorkerModule.broadcastStateChange().then(() => 'done');
+    const result = await Promise.race([
+      done,
+      new Promise((resolve) => setTimeout(() => resolve('hung'), 50))
+    ]);
+
+    expect(result).toBe('done');
+    expect(tabMessages.map((m) => m.tabId)).toContain(2);
+  });
+});

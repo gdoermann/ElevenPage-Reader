@@ -331,15 +331,14 @@ async function broadcastStateChange() {
     state: getPlaybackState()
   };
 
-  // Broadcast to all tabs (content scripts)
+  // Broadcast to all tabs (content scripts). Not awaited per tab: one tab
+  // that never answers would stall every state change, and playback with it.
   try {
     const tabs = await chrome.tabs.query({});
     for (const tab of tabs) {
-      try {
-        await chrome.tabs.sendMessage(tab.id, message);
-      } catch (e) {
+      chrome.tabs.sendMessage(tab.id, message).catch(() => {
         // Tab may not have content script, ignore
-      }
+      });
     }
   } catch (e) {
     console.error('Error broadcasting state to tabs:', e);
