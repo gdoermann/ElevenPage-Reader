@@ -27,7 +27,7 @@ class FloatingPlayer {
       status: PlaybackStatus.IDLE,
       speed: 1.0
     };
-    
+
     // Bind methods
     this.onMouseDown = this.onMouseDown.bind(this);
     this.onMouseMove = this.onMouseMove.bind(this);
@@ -47,29 +47,29 @@ class FloatingPlayer {
     const container = document.createElement('div');
     container.className = 'elevenlabs-floating-player';
     container.id = 'elevenlabs-floating-player';
-    
+
     // Header with drag handle
     const header = document.createElement('div');
     header.className = 'elevenlabs-fp-header';
-    
+
     const title = document.createElement('span');
     title.className = 'elevenlabs-fp-title';
     title.textContent = 'ElevenPage Reader';
     header.appendChild(title);
-    
+
     const closeBtn = document.createElement('button');
     closeBtn.className = 'elevenlabs-fp-close';
     closeBtn.innerHTML = '&times;';
     closeBtn.title = 'Hide player';
     closeBtn.addEventListener('click', () => this.hide());
     header.appendChild(closeBtn);
-    
+
     container.appendChild(header);
-    
+
     // Controls container
     const controls = document.createElement('div');
     controls.className = 'elevenlabs-fp-controls';
-    
+
     // Skip Previous button
     this.skipPreviousButton = document.createElement('button');
     this.skipPreviousButton.className = 'elevenlabs-fp-btn elevenlabs-fp-skip-prev';
@@ -77,7 +77,7 @@ class FloatingPlayer {
     this.skipPreviousButton.title = 'Previous paragraph';
     this.skipPreviousButton.addEventListener('click', this.onSkipPreviousClick);
     controls.appendChild(this.skipPreviousButton);
-    
+
     // Play/Pause button
     this.playPauseButton = document.createElement('button');
     this.playPauseButton.className = 'elevenlabs-fp-btn elevenlabs-fp-play-pause';
@@ -85,7 +85,7 @@ class FloatingPlayer {
     this.playPauseButton.title = 'Play';
     this.playPauseButton.addEventListener('click', this.onPlayPauseClick);
     controls.appendChild(this.playPauseButton);
-    
+
     // Skip Next button
     this.skipNextButton = document.createElement('button');
     this.skipNextButton.className = 'elevenlabs-fp-btn elevenlabs-fp-skip-next';
@@ -93,7 +93,7 @@ class FloatingPlayer {
     this.skipNextButton.title = 'Next paragraph';
     this.skipNextButton.addEventListener('click', this.onSkipNextClick);
     controls.appendChild(this.skipNextButton);
-    
+
     // Stop button
     this.stopButton = document.createElement('button');
     this.stopButton.className = 'elevenlabs-fp-btn elevenlabs-fp-stop';
@@ -101,20 +101,20 @@ class FloatingPlayer {
     this.stopButton.title = 'Stop';
     this.stopButton.addEventListener('click', this.onStopClick);
     controls.appendChild(this.stopButton);
-    
+
     // Speed control
     const speedContainer = document.createElement('div');
     speedContainer.className = 'elevenlabs-fp-speed-container';
-    
+
     const speedLabel = document.createElement('label');
     speedLabel.className = 'elevenlabs-fp-speed-label';
     speedLabel.textContent = 'Speed:';
     speedContainer.appendChild(speedLabel);
-    
+
     this.speedSelect = document.createElement('select');
     this.speedSelect.className = 'elevenlabs-fp-speed-select';
     this.speedSelect.title = 'Playback speed';
-    
+
     SPEED_OPTIONS.forEach(speed => {
       const option = document.createElement('option');
       option.value = speed.toString();
@@ -122,19 +122,19 @@ class FloatingPlayer {
       if (speed === 1.0) option.selected = true;
       this.speedSelect.appendChild(option);
     });
-    
+
     this.speedSelect.addEventListener('change', this.onSpeedChange);
     speedContainer.appendChild(this.speedSelect);
-    
+
     controls.appendChild(speedContainer);
     container.appendChild(controls);
-    
+
     // Status text
     this.statusText = document.createElement('div');
     this.statusText.className = 'elevenlabs-fp-status';
     this.statusText.textContent = 'Ready';
     container.appendChild(this.statusText);
-    
+
     return container;
   }
 
@@ -197,16 +197,16 @@ class FloatingPlayer {
       this.container.style.display = 'block';
       return;
     }
-    
+
     this.container = this.createPlayerElement();
     document.body.appendChild(this.container);
-    
+
     // Set initial position
     this.setPosition(this.position.x, this.position.y);
-    
+
     // Enable drag functionality
     this.enableDrag();
-    
+
     // Sync with current state
     this.syncState();
   }
@@ -228,7 +228,7 @@ class FloatingPlayer {
       // Remove event listeners
       document.removeEventListener('mousemove', this.onMouseMove);
       document.removeEventListener('mouseup', this.onMouseUp);
-      
+
       this.container.remove();
       this.container = null;
       this.skipPreviousButton = null;
@@ -266,7 +266,7 @@ class FloatingPlayer {
    */
   enableDrag() {
     if (!this.container) return;
-    
+
     const header = this.container.querySelector('.elevenlabs-fp-header');
     if (header) {
       header.addEventListener('mousedown', this.onMouseDown);
@@ -280,16 +280,16 @@ class FloatingPlayer {
   onMouseDown(e) {
     // Don't start drag if clicking on close button
     if (e.target.classList.contains('elevenlabs-fp-close')) return;
-    
+
     this.isDragging = true;
     this.dragOffset = {
       x: e.clientX - this.position.x,
       y: e.clientY - this.position.y
     };
-    
+
     document.addEventListener('mousemove', this.onMouseMove);
     document.addEventListener('mouseup', this.onMouseUp);
-    
+
     e.preventDefault();
   }
 
@@ -299,17 +299,17 @@ class FloatingPlayer {
    */
   onMouseMove(e) {
     if (!this.isDragging) return;
-    
+
     const newX = e.clientX - this.dragOffset.x;
     const newY = e.clientY - this.dragOffset.y;
-    
+
     // Keep within viewport bounds
     const maxX = window.innerWidth - (this.container?.offsetWidth || 200);
     const maxY = window.innerHeight - (this.container?.offsetHeight || 100);
-    
+
     const boundedX = Math.max(0, Math.min(newX, maxX));
     const boundedY = Math.max(0, Math.min(newY, maxY));
-    
+
     this.setPosition(boundedX, boundedY);
   }
 
@@ -329,15 +329,14 @@ class FloatingPlayer {
    */
   async onPlayPauseClick() {
     const status = this.currentState.status;
-    
+
     if (status === PlaybackStatus.PLAYING) {
       // Pause playback
       await this.sendMessage({ type: MessageType.PAUSE });
-    } else if (status === PlaybackStatus.PAUSED) {
-      // Resume playback
+    } else if (status !== PlaybackStatus.LOADING) {
+      // Resumes when paused; when idle, reads the selection or the page
       await this.sendMessage({ type: MessageType.PLAY, payload: {} });
     }
-    // If idle, do nothing - user should click paragraph button to start
   }
 
   /**
@@ -406,21 +405,21 @@ class FloatingPlayer {
    */
   updatePlaybackState(state) {
     this.currentState = state;
-    
+
     // Determine if skip buttons should be disabled
-    const skipButtonsDisabled = state.status === PlaybackStatus.IDLE || 
+    const skipButtonsDisabled = state.status === PlaybackStatus.IDLE ||
                                  state.status === PlaybackStatus.LOADING;
-    
+
     // Update skip previous button
     if (this.skipPreviousButton) {
       this.skipPreviousButton.disabled = skipButtonsDisabled;
     }
-    
+
     // Update skip next button
     if (this.skipNextButton) {
       this.skipNextButton.disabled = skipButtonsDisabled;
     }
-    
+
     // Update play/pause button
     if (this.playPauseButton) {
       if (state.status === PlaybackStatus.PLAYING) {
@@ -430,22 +429,20 @@ class FloatingPlayer {
         this.playPauseButton.innerHTML = this.getPlayIcon();
         this.playPauseButton.title = 'Play';
       }
-      
-      // Disable play/pause when idle (need to click paragraph button)
-      this.playPauseButton.disabled = state.status === PlaybackStatus.IDLE || 
-                                       state.status === PlaybackStatus.LOADING;
+
+      this.playPauseButton.disabled = state.status === PlaybackStatus.LOADING;
     }
-    
+
     // Update stop button
     if (this.stopButton) {
       this.stopButton.disabled = state.status === PlaybackStatus.IDLE;
     }
-    
+
     // Update status text
     if (this.statusText) {
       switch (state.status) {
         case PlaybackStatus.IDLE:
-          this.statusText.textContent = 'Ready - Click a paragraph to start';
+          this.statusText.textContent = 'Ready';
           break;
         case PlaybackStatus.LOADING:
           this.statusText.textContent = 'Loading...';

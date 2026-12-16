@@ -1,6 +1,6 @@
 /**
  * Unit tests for FloatingPlayer button creation and ordering
- * 
+ *
  * Feature: paragraph-skip-controls
  * Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6
  */
@@ -35,7 +35,7 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
     // Clear the document body
     document.body.innerHTML = '';
     vi.clearAllMocks();
-    
+
     // Create a new player instance
     player = new FloatingPlayer();
   });
@@ -52,14 +52,14 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
    * Unit tests for button creation and ordering
    * Verifies buttons are created with correct classes and attributes
    * Verifies button order: skip prev, play/pause, skip next, stop, auto-continue
-   * 
+   *
    * Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6
    */
   describe('Button Creation', () => {
-    
+
     it('should create skip previous button with correct class', () => {
       player.show();
-      
+
       expect(player.skipPreviousButton).not.toBeNull();
       expect(player.skipPreviousButton.classList.contains('elevenlabs-fp-btn')).toBe(true);
       expect(player.skipPreviousButton.classList.contains('elevenlabs-fp-skip-prev')).toBe(true);
@@ -67,7 +67,7 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
 
     it('should create skip next button with correct class', () => {
       player.show();
-      
+
       expect(player.skipNextButton).not.toBeNull();
       expect(player.skipNextButton.classList.contains('elevenlabs-fp-btn')).toBe(true);
       expect(player.skipNextButton.classList.contains('elevenlabs-fp-skip-next')).toBe(true);
@@ -75,19 +75,19 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
 
     it('should create skip previous button with correct title attribute', () => {
       player.show();
-      
+
       expect(player.skipPreviousButton.title).toBe('Previous paragraph');
     });
 
     it('should create skip next button with correct title attribute', () => {
       player.show();
-      
+
       expect(player.skipNextButton.title).toBe('Next paragraph');
     });
 
     it('should create skip previous button with SVG icon', () => {
       player.show();
-      
+
       const svg = player.skipPreviousButton.querySelector('svg');
       expect(svg).not.toBeNull();
       expect(svg.getAttribute('width')).toBe('16');
@@ -96,7 +96,7 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
 
     it('should create skip next button with SVG icon', () => {
       player.show();
-      
+
       const svg = player.skipNextButton.querySelector('svg');
       expect(svg).not.toBeNull();
       expect(svg.getAttribute('width')).toBe('16');
@@ -105,7 +105,7 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
 
     it('should create play/pause button', () => {
       player.show();
-      
+
       expect(player.playPauseButton).not.toBeNull();
       expect(player.playPauseButton.classList.contains('elevenlabs-fp-btn')).toBe(true);
       expect(player.playPauseButton.classList.contains('elevenlabs-fp-play-pause')).toBe(true);
@@ -113,7 +113,7 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
 
     it('should create stop button', () => {
       player.show();
-      
+
       expect(player.stopButton).not.toBeNull();
       expect(player.stopButton.classList.contains('elevenlabs-fp-btn')).toBe(true);
       expect(player.stopButton.classList.contains('elevenlabs-fp-stop')).toBe(true);
@@ -121,18 +121,18 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
   });
 
   describe('Button Ordering', () => {
-    
+
     it('should have buttons in correct order: skip prev, play/pause, skip next, stop', () => {
       player.show();
-      
+
       const controls = player.container.querySelector('.elevenlabs-fp-controls');
       expect(controls).not.toBeNull();
-      
+
       const buttons = controls.querySelectorAll('.elevenlabs-fp-btn');
-      
+
       // Should have at least 4 buttons
       expect(buttons.length).toBeGreaterThanOrEqual(4);
-      
+
       // Verify order by checking classes
       expect(buttons[0].classList.contains('elevenlabs-fp-skip-prev')).toBe(true);
       expect(buttons[1].classList.contains('elevenlabs-fp-play-pause')).toBe(true);
@@ -142,53 +142,53 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
 
     it('should position skip previous button before play/pause button', () => {
       player.show();
-      
+
       const controls = player.container.querySelector('.elevenlabs-fp-controls');
       const children = Array.from(controls.children);
-      
+
       const skipPrevIndex = children.indexOf(player.skipPreviousButton);
       const playPauseIndex = children.indexOf(player.playPauseButton);
-      
+
       expect(skipPrevIndex).toBeLessThan(playPauseIndex);
     });
 
     it('should position skip next button after play/pause button', () => {
       player.show();
-      
+
       const controls = player.container.querySelector('.elevenlabs-fp-controls');
       const children = Array.from(controls.children);
-      
+
       const playPauseIndex = children.indexOf(player.playPauseButton);
       const skipNextIndex = children.indexOf(player.skipNextButton);
-      
+
       expect(skipNextIndex).toBeGreaterThan(playPauseIndex);
     });
 
     it('should position skip next button before stop button', () => {
       player.show();
-      
+
       const controls = player.container.querySelector('.elevenlabs-fp-controls');
       const children = Array.from(controls.children);
-      
+
       const skipNextIndex = children.indexOf(player.skipNextButton);
       const stopIndex = children.indexOf(player.stopButton);
-      
+
       expect(skipNextIndex).toBeLessThan(stopIndex);
     });
   });
 
   describe('Button Cleanup', () => {
-    
+
     it('should set skip buttons to null when destroyed', () => {
       player.show();
-      
+
       // Verify buttons exist
       expect(player.skipPreviousButton).not.toBeNull();
       expect(player.skipNextButton).not.toBeNull();
-      
+
       // Destroy the player
       player.destroy();
-      
+
       // Verify buttons are null
       expect(player.skipPreviousButton).toBeNull();
       expect(player.skipNextButton).toBeNull();
@@ -196,14 +196,14 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
 
     it('should remove container from DOM when destroyed', () => {
       player.show();
-      
+
       // Verify container exists in DOM
       const containerBefore = document.getElementById('elevenlabs-floating-player');
       expect(containerBefore).not.toBeNull();
-      
+
       // Destroy the player
       player.destroy();
-      
+
       // Verify container is removed from DOM
       const containerAfter = document.getElementById('elevenlabs-floating-player');
       expect(containerAfter).toBeNull();
@@ -211,10 +211,10 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
   });
 
   describe('Skip Button Icon Methods', () => {
-    
+
     it('should return valid SVG for getSkipPreviousIcon', () => {
       const icon = player.getSkipPreviousIcon();
-      
+
       expect(icon).toContain('<svg');
       expect(icon).toContain('</svg>');
       expect(icon).toContain('viewBox');
@@ -222,7 +222,7 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
 
     it('should return valid SVG for getSkipNextIcon', () => {
       const icon = player.getSkipNextIcon();
-      
+
       expect(icon).toContain('<svg');
       expect(icon).toContain('</svg>');
       expect(icon).toContain('viewBox');
@@ -231,14 +231,14 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
     it('should have different icons for skip previous and skip next', () => {
       const prevIcon = player.getSkipPreviousIcon();
       const nextIcon = player.getSkipNextIcon();
-      
+
       // The path data should be different
       expect(prevIcon).not.toBe(nextIcon);
     });
   });
 
   describe('Skip Button Event Handlers', () => {
-    
+
     it('should have onSkipPreviousClick bound to the instance', () => {
       expect(typeof player.onSkipPreviousClick).toBe('function');
     });
@@ -249,13 +249,13 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
 
     it('should send SKIP_PREVIOUS message when skip previous button is clicked', async () => {
       player.show();
-      
+
       // Click the skip previous button
       player.skipPreviousButton.click();
-      
+
       // Wait for async operation
       await new Promise(resolve => setTimeout(resolve, 0));
-      
+
       // Verify message was sent
       expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
         { type: 'skipPrevious' },
@@ -265,13 +265,13 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
 
     it('should send SKIP_NEXT message when skip next button is clicked', async () => {
       player.show();
-      
+
       // Click the skip next button
       player.skipNextButton.click();
-      
+
       // Wait for async operation
       await new Promise(resolve => setTimeout(resolve, 0));
-      
+
       // Verify message was sent
       expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
         { type: 'skipNext' },
@@ -281,41 +281,64 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
   });
 
   describe('Skip Button Disabled States', () => {
-    
+
     it('should disable skip buttons when status is idle', () => {
       player.show();
-      
+
       player.updatePlaybackState({ status: 'idle', speed: 1.0, autoContinue: true });
-      
+
       expect(player.skipPreviousButton.disabled).toBe(true);
       expect(player.skipNextButton.disabled).toBe(true);
     });
 
     it('should disable skip buttons when status is loading', () => {
       player.show();
-      
+
       player.updatePlaybackState({ status: 'loading', speed: 1.0, autoContinue: true });
-      
+
       expect(player.skipPreviousButton.disabled).toBe(true);
       expect(player.skipNextButton.disabled).toBe(true);
     });
 
     it('should enable skip buttons when status is playing', () => {
       player.show();
-      
+
       player.updatePlaybackState({ status: 'playing', speed: 1.0, autoContinue: true });
-      
+
       expect(player.skipPreviousButton.disabled).toBe(false);
       expect(player.skipNextButton.disabled).toBe(false);
     });
 
     it('should enable skip buttons when status is paused', () => {
       player.show();
-      
+
       player.updatePlaybackState({ status: 'paused', speed: 1.0, autoContinue: true });
-      
+
       expect(player.skipPreviousButton.disabled).toBe(false);
       expect(player.skipNextButton.disabled).toBe(false);
+    });
+  });
+
+  describe('Play when idle', () => {
+    it('enables Play while idle', () => {
+      player.show();
+
+      player.updatePlaybackState({ status: 'idle', speed: 1.0 });
+
+      expect(player.playPauseButton.disabled).toBe(false);
+    });
+
+    it('sends PLAY with no text when Play is clicked while idle', async () => {
+      player.show();
+      player.updatePlaybackState({ status: 'idle', speed: 1.0 });
+
+      player.playPauseButton.click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
+        { type: 'play', payload: {} },
+        expect.any(Function)
+      );
     });
   });
 });

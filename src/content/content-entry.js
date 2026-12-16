@@ -126,10 +126,10 @@ async function initialize() {
       payload: { totalParagraphs }
     });
 
-    contentState.highlightManager = new HighlightManager();
+    contentState.highlightManager ||= new HighlightManager();
     contentState.highlightManager.setParsedContent(contentState.parsedContent);
     injectButtons(contentState.parsedContent.paragraphs);
-    contentState.floatingPlayer = new FloatingPlayer();
+    contentState.floatingPlayer ||= new FloatingPlayer();
     contentState.floatingPlayer.show();
 
     const response = await sendMessage({ type: MessageType.GET_STATE });
@@ -199,6 +199,30 @@ async function playRange(range) {
   await sendMessage({
     type: MessageType.JUMP_TO_PARAGRAPH,
     payload: { paragraphIndex: 0, text: selection.paragraphs[0].text }
+  });
+}
+
+/**
+ * Starts reading without a paragraph button: the selection if there is
+ * one, otherwise the page from its first paragraph.
+ * @returns {Promise<Object>}
+ */
+async function startReading() {
+  const selection = window.getSelection();
+  if (selection && selection.rangeCount > 0 && selection.toString().trim()) {
+    await playRange(selection.getRangeAt(0).cloneRange());
+    return { success: true };
+  }
+
+  await initialize();
+  const paragraphs = contentState.parsedContent?.paragraphs || [];
+  if (paragraphs.length === 0) {
+    return { success: false, error: 'No readable text on this page' };
+  }
+  contentState.floatingPlayer.show();
+  return sendMessage({
+    type: MessageType.JUMP_TO_PARAGRAPH,
+    payload: { paragraphIndex: 0, text: paragraphs[0].text }
   });
 }
 
@@ -351,6 +375,9 @@ function setupMessageListener() {
           const response = handleGetNextParagraph(message);
           sendResponse(response);
           break;
+        case MessageType.START_READING:
+          startReading().then(sendResponse);
+          return true;
         case MessageType.SHOW_PLAYER:
           if (contentState.floatingPlayer) {
             contentState.floatingPlayer.show();
