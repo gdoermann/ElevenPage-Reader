@@ -25,6 +25,31 @@
     }
   ],
 
+  "commands": {
+    "play-pause": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Play or pause (starts reading the page when stopped)"
+    },
+    "stop": {
+      "suggested_key": { "default": "Alt+Shift+O" },
+      "description": "Stop"
+    },
+    "seek-back": {
+      "suggested_key": { "default": "Alt+Shift+Comma" },
+      "description": "Back 10 seconds"
+    },
+    "seek-forward": {
+      "suggested_key": { "default": "Alt+Shift+Period" },
+      "description": "Forward 10 seconds"
+    },
+    "previous-paragraph": {
+      "description": "Previous paragraph"
+    },
+    "next-paragraph": {
+      "description": "Next paragraph"
+    }
+  },
+
   "action": {
     "default_popup": "src/popup/popup.html",
     "default_icon": {

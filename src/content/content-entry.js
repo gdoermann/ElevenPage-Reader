@@ -348,8 +348,7 @@ function handleGetNextParagraph(message) {
 
   const paragraph = paragraphs[paragraphIndex];
 
-  // Extract text from paragraph sentences
-  const text = paragraph.sentences.map(s => s.text).join(' ');
+  const { text } = paragraph;
 
   if (!text || text.trim().length === 0) {
     return { success: false, error: 'Paragraph has no text content' };

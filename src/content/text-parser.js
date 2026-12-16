@@ -70,7 +70,8 @@ function splitIntoSentences(text) {
 
   // Match sentences ending with . ! ? followed by space or end of string
   // Also handles abbreviations and decimal numbers somewhat
-  const sentenceRegex = /[^.!?]*[.!?]+(?:\s|$)|[^.!?]+$/g;
+  // A period only ends a sentence before whitespace or the end, so 3.14 stays whole
+  const sentenceRegex = /[^]*?[.!?]+(?=\s|$)|[^]+$/g;
   const matches = text.match(sentenceRegex);
 
   if (!matches) {

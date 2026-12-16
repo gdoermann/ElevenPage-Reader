@@ -85,8 +85,7 @@ async function handleButtonClick(event) {
 
   const paragraph = paragraphsData[paragraphIndex];
 
-  // Get the text content of the paragraph
-  const text = paragraph.sentences.map(s => s.text).join(' ');
+  const { text } = paragraph;
 
   if (!text || text.trim().length === 0) {
     console.error('ElevenPage Reader: No text content in paragraph');

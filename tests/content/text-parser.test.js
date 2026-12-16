@@ -274,3 +274,9 @@ describe('paragraphIndexAt', () => {
     expect(paragraphIndexAt(paragraphs, null)).toBe(0);
   });
 });
+
+describe('splitIntoSentences keeps every word', () => {
+  it('does not split inside decimals', () => {
+    expect(splitIntoSentences('The price is 3.14 today. It went up.')).toEqual(['The price is 3.14 today.', 'It went up.']);
+  });
+});
