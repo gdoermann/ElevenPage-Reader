@@ -1,7 +1,7 @@
 // ElevenPage Reader - Popup UI
 // Extension popup for settings and controls
 
-import { MessageType, PlaybackStatus, STORAGE_KEYS } from '../shared/constants.js';
+import { MessageType, PlaybackStatus, STORAGE_KEYS, DEFAULTS } from '../shared/constants.js';
 
 /**
  * PopupController - Manages popup UI state and interactions
@@ -37,6 +37,7 @@ class PopupController {
       apiKeyForm: document.getElementById('api-key-form'),
       changeApiKey: document.getElementById('change-api-key'),
       voiceSelect: document.getElementById('voice-select'),
+      modelSelect: document.getElementById('model-select'),
       refreshVoices: document.getElementById('refresh-voices'),
       voiceStatus: document.getElementById('voice-status'),
       playPauseBtn: document.getElementById('play-pause-btn'),
@@ -71,6 +72,9 @@ class PopupController {
     // Voice events
     this.elements.refreshVoices.addEventListener('click', () => this.loadVoices());
     this.elements.voiceSelect.addEventListener('change', () => this.selectVoice());
+    this.elements.modelSelect.addEventListener('change', () => {
+      chrome.storage.local.set({ [STORAGE_KEYS.SELECTED_MODEL_ID]: this.elements.modelSelect.value });
+    });
 
     // Playback events
     this.elements.playPauseBtn.addEventListener('click', () => this.togglePlayPause());
@@ -95,6 +99,7 @@ class PopupController {
       const result = await chrome.storage.local.get([
         STORAGE_KEYS.API_KEY,
         STORAGE_KEYS.SELECTED_VOICE_ID,
+        STORAGE_KEYS.SELECTED_MODEL_ID,
         STORAGE_KEYS.PLAYBACK_SPEED,
         STORAGE_KEYS.AUTO_START
       ]);
@@ -112,6 +117,7 @@ class PopupController {
 
         // Enable voice selection and load voices
         await this.loadVoices();
+        await this.loadModels(result[STORAGE_KEYS.SELECTED_MODEL_ID] || DEFAULTS[STORAGE_KEYS.SELECTED_MODEL_ID]);
       }
 
       // Load playback speed
@@ -243,6 +249,24 @@ class PopupController {
     } catch (error) {
       this.showStatus(this.elements.voiceStatus, 'Error loading voices', 'error');
     }
+  }
+
+  /**
+   * Fill the model dropdown; on failure it keeps the default model
+   * @param {string} selectedModelId
+   */
+  async loadModels(selectedModelId) {
+    const response = await this.sendMessage(MessageType.GET_MODELS, {}).catch(() => null);
+    if (!response?.success) return;
+    const select = this.elements.modelSelect;
+    select.replaceChildren(...response.models.map(({ model_id, name }) => {
+      const option = document.createElement('option');
+      option.value = model_id;
+      option.textContent = name;
+      return option;
+    }));
+    select.value = selectedModelId;
+    select.disabled = false;
   }
 
   /**

@@ -15,7 +15,12 @@ function setup(stored) {
       lastError: null,
       onMessage: { addListener: vi.fn() },
       sendMessage: vi.fn((message, callback) => {
-        if (message.type === 'getVoices') {
+        if (message.type === 'getModels') {
+          callback({ success: true, models: [
+            { model_id: 'eleven_flash_v2_5', name: 'Eleven Flash v2.5' },
+            { model_id: 'eleven_multilingual_v2', name: 'Eleven Multilingual v2' }
+          ] });
+        } else if (message.type === 'getVoices') {
           callback({ success: true, voices: [
             { voice_id: 'vA', name: 'Alpha', category: 'premade' },
             { voice_id: 'vB', name: 'Beta', category: 'premade' }
@@ -88,5 +93,34 @@ describe('PopupController API key section', () => {
 
     expect(isHidden('api-key-form')).toBe(true);
     expect(isHidden('api-key-summary')).toBe(false);
+  });
+});
+
+describe('PopupController model picker', () => {
+  beforeEach(() => vi.resetModules());
+
+  it('lists models and starts on eleven_flash_v2_5', async () => {
+    setup({ apiKey: 'sk_test_key_12345678', selectedVoiceId: 'vA' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+
+    await new PopupController().init();
+
+    const select = document.getElementById('model-select');
+    expect([...select.options].map((o) => o.value)).toEqual(['eleven_flash_v2_5', 'eleven_multilingual_v2']);
+    expect(select.value).toBe('eleven_flash_v2_5');
+    expect(select.disabled).toBe(false);
+  });
+
+  it('reselects the saved model and saves a new choice', async () => {
+    setup({ apiKey: 'sk_test_key_12345678', selectedVoiceId: 'vA', selectedModelId: 'eleven_multilingual_v2' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+    const select = document.getElementById('model-select');
+    expect(select.value).toBe('eleven_multilingual_v2');
+
+    select.value = 'eleven_flash_v2_5';
+    select.dispatchEvent(new window.Event('change'));
+
+    expect(global.chrome.storage.local.set).toHaveBeenCalledWith({ selectedModelId: 'eleven_flash_v2_5' });
   });
 });

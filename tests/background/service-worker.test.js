@@ -2631,6 +2631,17 @@ describe('audio cache in playback', () => {
     });
   });
 
+  it('speaks with the chosen model, eleven_flash_v2_5 when none is chosen', async () => {
+    const models = () => globalThis.fetch.mock.calls.map(([, init]) => JSON.parse(init.body).model_id);
+    await serviceWorkerModule.handlePlay({ tabId: 3, text: 'Default model text.', paragraphIndex: 0 });
+    await serviceWorkerModule.handleStop();
+    mockStorage.set('selectedModelId', 'eleven_multilingual_v2');
+    await serviceWorkerModule.handlePlay({ tabId: 3, text: 'Default model text.', paragraphIndex: 0 });
+    mockStorage.delete('selectedModelId');
+
+    expect(models()).toEqual(['eleven_flash_v2_5', 'eleven_multilingual_v2']);
+  });
+
   it('requests again for a different voice', async () => {
     await serviceWorkerModule.handlePlay({ tabId: 3, text: 'Voice specific text.', paragraphIndex: 0 });
     await serviceWorkerModule.handleStop();
