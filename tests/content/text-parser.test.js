@@ -12,6 +12,7 @@ import { JSDOM } from 'jsdom';
 import {
   parsePageContent,
   parseRange,
+  buildTextIndex,
   splitIntoSentences,
   splitIntoWords,
   getTextContent,
@@ -245,6 +246,84 @@ describe('parseRange', () => {
     const { doc, range } = select('<div><span>Loose words here</span></div>', 'words', 'here');
 
     expect(parseRange(doc, range).paragraphs.map(p => p.text)).toEqual(['words here']);
+  });
+});
+
+describe('skip rules', () => {
+  const parse = (body) => parsePageContent(new JSDOM(`<body>${body}</body>`).window.document).paragraphs;
+  const texts = (body) => parse(body).map((p) => p.text);
+
+  it('drops numbered citation markers', () => {
+    expect(texts('<p>Paris is large.[1] It has museums.[2][3] Founded in 52 BC.[4, 5]</p>'))
+      .toEqual(['Paris is large. It has museums. Founded in 52 BC.']);
+  });
+
+  it('drops citation superscripts and [citation needed]', () => {
+    expect(texts('<p>Water boils<sup class="reference"><a href="#c4">[4]</a></sup> at 100 C [citation needed].</p>'))
+      .toEqual(['Water boils at 100 C.']);
+  });
+
+  it('reads a URL as its host name and keeps the sentence end', () => {
+    expect(texts('<p>See https://example.com/docs/a?b=1 for details. Or visit www.example.org.</p>'))
+      .toEqual(['See example.com for details. Or visit example.org.']);
+  });
+
+  it('keeps square brackets that are not citations', () => {
+    expect(texts('<p>Use the [Save] button.</p>')).toEqual(['Use the [Save] button.']);
+  });
+
+  it('keeps numbers in brackets that are ranges or indexes, not citations', () => {
+    expect(texts('<p>Choose a number in [0, 1]. Read values[0] first.</p>'))
+      .toEqual(['Choose a number in [0, 1]. Read values[0] first.']);
+  });
+
+  it('ends a URL where URL characters end', () => {
+    expect(texts('<p>Read <a href="#">https://example.org/path</a>\u2014carefully.</p>'))
+      .toEqual(['Read example.org\u2014carefully.']);
+    expect(texts('<p>Docs at https://example.org/a<sup class="reference">[1]</sup>.</p>'))
+      .toEqual(['Docs at example.org.']);
+  });
+
+  it('reads the host, not the user name, of a URL with credentials', () => {
+    expect(texts('<p>Open https://speaker:demo@example.org/path now.</p>')).toEqual(['Open example.org now.']);
+  });
+
+  it('never speaks any part of URL credentials, even with punctuation in them', () => {
+    expect(texts('<p>Open https://reader:abc(def)@localhost/path now.</p>')).toEqual(['Open localhost now.']);
+    expect(texts('<p>(See https://example.com/docs)</p>')).toEqual(['(See example.com)']);
+  });
+
+  it('keeps every word of a sentence that names a host', () => {
+    const [paragraph] = parse('<p>Open https://speaker:demo@example.org/path now. See example.com for maps.</p>');
+
+    expect(splitIntoSentences(paragraph.text)).toEqual(['Open example.org now.', 'See example.com for maps.']);
+  });
+
+  it('drops a citation that follows hidden text after a sentence end', () => {
+    expect(texts('<p>Claim.<span aria-hidden="true">icon</span>[1] Next.</p>')).toEqual(['Claim. Next.']);
+  });
+
+  it('skips code and navigation inside a paragraph, keeping words apart', () => {
+    expect(texts('<div data-node-view-content>Before<pre>code</pre>After <nav>Home</nav>end.</div>'))
+      .toEqual(['Before After end.']);
+  });
+
+  it('skips code blocks', () => {
+    expect(texts('<p>Before.</p><pre><code data-node-view-content>const x = 1;</code></pre><pre><p>let y;</p></pre><p>After.</p>'))
+      .toEqual(['Before.', 'After.']);
+  });
+
+  it('skips page navigation, banners and footers marked by role', () => {
+    expect(texts('<div role="navigation"><p>Home About</p></div><div role="banner"><p>Site name</p></div><p>Body.</p><div role="contentinfo"><p>Copyright</p></div>'))
+      .toEqual(['Body.']);
+  });
+
+  it('keeps highlight positions on the right page text after a skip', () => {
+    const [paragraph] = parse('<p>Paris is large.[1] It has museums.</p>');
+    const { text, positions } = buildTextIndex(paragraph.range);
+    const at = positions[text.indexOf('It')];
+
+    expect(at.node.data.slice(at.offset, at.offset + 2)).toBe('It');
   });
 });
 
