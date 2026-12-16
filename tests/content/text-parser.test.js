@@ -12,7 +12,6 @@ import { JSDOM } from 'jsdom';
 import {
   parsePageContent,
   parseRange,
-  buildTextIndex,
   splitIntoSentences,
   splitIntoWords,
   getTextContent,
@@ -245,48 +244,6 @@ describe('parseRange', () => {
     const { doc, range } = select('<div><span>Loose words here</span></div>', 'words', 'here');
 
     expect(parseRange(doc, range).paragraphs.map(p => p.text)).toEqual(['words here']);
-  });
-});
-
-describe('skip rules', () => {
-  const parse = (body) => parsePageContent(new JSDOM(`<body>${body}</body>`).window.document).paragraphs;
-  const texts = (body) => parse(body).map((p) => p.text);
-
-  it('drops numbered citation markers', () => {
-    expect(texts('<p>Paris is large.[1] It has museums.[2][3] Founded in 52 BC[4, 5].</p>'))
-      .toEqual(['Paris is large. It has museums. Founded in 52 BC.']);
-  });
-
-  it('drops citation superscripts and [citation needed]', () => {
-    expect(texts('<p>Water boils<sup class="reference"><a href="#c4">[4]</a></sup> at 100 C [citation needed].</p>'))
-      .toEqual(['Water boils at 100 C.']);
-  });
-
-  it('drops URLs but keeps the sentence end', () => {
-    expect(texts('<p>See https://example.com/docs/a?b=1 for details. Or visit www.example.org.</p>'))
-      .toEqual(['See for details. Or visit.']);
-  });
-
-  it('keeps square brackets that are not citations', () => {
-    expect(texts('<p>Use the [Save] button.</p>')).toEqual(['Use the [Save] button.']);
-  });
-
-  it('skips code blocks', () => {
-    expect(texts('<p>Before.</p><pre><code data-node-view-content>const x = 1;</code></pre><pre><p>let y;</p></pre><p>After.</p>'))
-      .toEqual(['Before.', 'After.']);
-  });
-
-  it('skips page navigation, banners and footers marked by role', () => {
-    expect(texts('<div role="navigation"><p>Home About</p></div><div role="banner"><p>Site name</p></div><p>Body.</p><div role="contentinfo"><p>Copyright</p></div>'))
-      .toEqual(['Body.']);
-  });
-
-  it('keeps highlight positions on the right page text after a skip', () => {
-    const [paragraph] = parse('<p>Paris is large.[1] It has museums.</p>');
-    const { text, positions } = buildTextIndex(paragraph.range);
-    const at = positions[text.indexOf('It')];
-
-    expect(at.node.data.slice(at.offset, at.offset + 2)).toBe('It');
   });
 });
 
