@@ -33,6 +33,9 @@ class PopupController {
       toggleKeyVisibility: document.getElementById('toggle-key-visibility'),
       saveApiKey: document.getElementById('save-api-key'),
       apiKeyStatus: document.getElementById('api-key-status'),
+      apiKeySummary: document.getElementById('api-key-summary'),
+      apiKeyForm: document.getElementById('api-key-form'),
+      changeApiKey: document.getElementById('change-api-key'),
       voiceSelect: document.getElementById('voice-select'),
       refreshVoices: document.getElementById('refresh-voices'),
       voiceStatus: document.getElementById('voice-status'),
@@ -43,6 +46,7 @@ class PopupController {
       errorDisplay: document.getElementById('error-display'),
       playIcon: document.querySelector('.play-icon'),
       pauseIcon: document.querySelector('.pause-icon'),
+      playLabel: document.querySelector('.play-label'),
       statusIndicator: document.querySelector('.status-indicator'),
       statusText: document.querySelector('.status-text'),
       autoStartCheckbox: document.getElementById('auto-start-checkbox'),
@@ -59,6 +63,7 @@ class PopupController {
     // API Key events
     this.elements.toggleKeyVisibility.addEventListener('click', () => this.toggleApiKeyVisibility());
     this.elements.saveApiKey.addEventListener('click', () => this.saveApiKey());
+    this.elements.changeApiKey.addEventListener('click', () => this.toggleKeyForm());
     this.elements.apiKeyInput.addEventListener('keypress', (e) => {
       if (e.key === 'Enter') this.saveApiKey();
     });
@@ -103,7 +108,7 @@ class PopupController {
       if (result[STORAGE_KEYS.API_KEY]) {
         this.elements.apiKeyInput.value = this.maskApiKey(result[STORAGE_KEYS.API_KEY]);
         this.elements.apiKeyInput.dataset.hasKey = 'true';
-        this.showStatus(this.elements.apiKeyStatus, 'API key configured', 'success');
+        this.setKeySaved(true);
 
         // Enable voice selection and load voices
         await this.loadVoices();
@@ -120,6 +125,23 @@ class PopupController {
     } catch (error) {
       console.error('Error loading settings:', error);
     }
+  }
+
+  /**
+   * Collapse the key form to a one-line summary once a key is saved
+   * @param {boolean} saved
+   */
+  setKeySaved(saved) {
+    this.elements.apiKeySummary.hidden = !saved;
+    this.elements.apiKeyForm.hidden = saved;
+    this.elements.changeApiKey.setAttribute('aria-expanded', 'false');
+  }
+
+  toggleKeyForm() {
+    const open = this.elements.apiKeyForm.hidden;
+    this.elements.apiKeyForm.hidden = !open;
+    this.elements.changeApiKey.setAttribute('aria-expanded', String(open));
+    if (open) this.elements.apiKeyInput.focus();
   }
 
   /**
@@ -146,7 +168,7 @@ class PopupController {
           this.elements.apiKeyInput.value = result[STORAGE_KEYS.API_KEY];
         }
       });
-      this.elements.toggleKeyVisibility.textContent = '🔒';
+      this.elements.toggleKeyVisibility.setAttribute('aria-pressed', 'true');
     } else {
       // Mask the key
       chrome.storage.local.get([STORAGE_KEYS.API_KEY], (result) => {
@@ -155,7 +177,7 @@ class PopupController {
           this.elements.apiKeyInput.value = this.maskApiKey(result[STORAGE_KEYS.API_KEY]);
         }
       });
-      this.elements.toggleKeyVisibility.textContent = '👁';
+      this.elements.toggleKeyVisibility.setAttribute('aria-pressed', 'false');
     }
   }
 
@@ -184,8 +206,8 @@ class PopupController {
         this.elements.apiKeyInput.value = this.maskApiKey(apiKey);
         this.elements.apiKeyInput.type = 'password';
         this.apiKeyVisible = false;
-        this.elements.toggleKeyVisibility.textContent = '👁';
-        this.showStatus(this.elements.apiKeyStatus, 'API key saved successfully', 'success');
+        this.elements.toggleKeyVisibility.setAttribute('aria-pressed', 'false');
+        this.setKeySaved(true);
 
         // Load voices with new key
         await this.loadVoices();
@@ -479,6 +501,7 @@ class PopupController {
 
     this.elements.playIcon.style.display = isPlaying ? 'none' : 'inline';
     this.elements.pauseIcon.style.display = isPlaying ? 'inline' : 'none';
+    this.elements.playLabel.textContent = isPlaying ? 'Pause' : isPaused ? 'Resume' : 'Read page';
 
     // Update status indicator
     this.elements.statusIndicator.className = 'status-indicator ' + state.status;
@@ -487,7 +510,9 @@ class PopupController {
     const statusTexts = {
       [PlaybackStatus.IDLE]: 'Ready',
       [PlaybackStatus.LOADING]: 'Loading...',
-      [PlaybackStatus.PLAYING]: 'Playing',
+      [PlaybackStatus.PLAYING]: state.totalParagraphs > 0
+        ? `Reading · paragraph ${state.currentParagraphIndex + 1} of ${state.totalParagraphs}`
+        : 'Reading',
       [PlaybackStatus.PAUSED]: 'Paused',
       [PlaybackStatus.ERROR]: 'Error'
     };

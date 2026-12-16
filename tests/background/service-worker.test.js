@@ -1,6 +1,6 @@
 /**
  * Property-based tests for service worker module
- * 
+ *
  * Feature: elevenlabs-reader
  */
 
@@ -117,7 +117,7 @@ describe('Service Worker Module - Property Tests', () => {
    * current playback position should remain unchanged.
    */
   describe('Property 5: Speed Value Application', () => {
-    
+
     it('should accept and store any valid speed value between 0.5 and 3.0', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -125,14 +125,14 @@ describe('Service Worker Module - Property Tests', () => {
           async (speed) => {
             // Call handleSetSpeed with the speed value
             const result = await serviceWorkerModule.handleSetSpeed({ speed });
-            
+
             // Should succeed
             expect(result.success).toBe(true);
-            
+
             // State should reflect the new speed
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.speed).toBe(speed);
-            
+
             // Speed should be persisted to storage
             expect(mockStorage.get('playbackSpeed')).toBe(speed);
           }
@@ -147,7 +147,7 @@ describe('Service Worker Module - Property Tests', () => {
           fc.double({ min: -100, max: 0.49, noNaN: true }),
           async (invalidSpeed) => {
             const result = await serviceWorkerModule.handleSetSpeed({ speed: invalidSpeed });
-            
+
             // Should fail
             expect(result.success).toBe(false);
             expect(result.error).toBeDefined();
@@ -163,7 +163,7 @@ describe('Service Worker Module - Property Tests', () => {
           fc.double({ min: 3.01, max: 100, noNaN: true }),
           async (invalidSpeed) => {
             const result = await serviceWorkerModule.handleSetSpeed({ speed: invalidSpeed });
-            
+
             // Should fail
             expect(result.success).toBe(false);
             expect(result.error).toBeDefined();
@@ -186,7 +186,7 @@ describe('Service Worker Module - Property Tests', () => {
           ),
           async (invalidSpeed) => {
             const result = await serviceWorkerModule.handleSetSpeed({ speed: invalidSpeed });
-            
+
             // Should fail
             expect(result.success).toBe(false);
             expect(result.error).toBeDefined();
@@ -205,13 +205,13 @@ describe('Service Worker Module - Property Tests', () => {
           async (initialSpeed, newSpeed, position) => {
             // Set initial speed
             await serviceWorkerModule.handleSetSpeed({ speed: initialSpeed });
-            
+
             // Simulate a playback position by updating state
             await serviceWorkerModule.updatePlaybackState({ currentTime: position });
-            
+
             // Change speed
             await serviceWorkerModule.handleSetSpeed({ speed: newSpeed });
-            
+
             // Position should remain unchanged
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.currentTime).toBe(position);
@@ -225,11 +225,11 @@ describe('Service Worker Module - Property Tests', () => {
     it('should handle boundary speed values correctly', async () => {
       // Test exact boundary values
       const boundaryValues = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0];
-      
+
       for (const speed of boundaryValues) {
         const result = await serviceWorkerModule.handleSetSpeed({ speed });
         expect(result.success).toBe(true);
-        
+
         const state = serviceWorkerModule.getPlaybackState();
         expect(state.speed).toBe(speed);
       }
@@ -240,11 +240,11 @@ describe('Service Worker Module - Property Tests', () => {
    * Property 9: State Synchronization Consistency
    * For any playback state change event, querying the state from the service worker,
    * content script, and popup (if open) should return equivalent playback state objects.
-   * 
+   *
    * Feature: elevenlabs-reader, Property 9: State Synchronization Consistency
    */
   describe('Property 9: State Synchronization Consistency', () => {
-    
+
     it('should broadcast consistent state to all listeners on any state change', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -261,13 +261,13 @@ describe('Service Worker Module - Property Tests', () => {
           async (stateUpdate) => {
             // Clear previous broadcasts
             broadcastedMessages = [];
-            
+
             // Update playback state
             await serviceWorkerModule.updatePlaybackState(stateUpdate);
-            
+
             // Get the current state from service worker
             const serviceWorkerState = serviceWorkerModule.getPlaybackState();
-            
+
             // Verify state was updated correctly
             expect(serviceWorkerState.status).toBe(stateUpdate.status);
             expect(serviceWorkerState.currentParagraphIndex).toBe(stateUpdate.currentParagraphIndex);
@@ -275,10 +275,10 @@ describe('Service Worker Module - Property Tests', () => {
             expect(serviceWorkerState.currentWordIndex).toBe(stateUpdate.currentWordIndex);
             expect(serviceWorkerState.currentTime).toBe(stateUpdate.currentTime);
             expect(serviceWorkerState.speed).toBe(stateUpdate.speed);
-            
+
             // Verify broadcasts were sent
             expect(broadcastedMessages.length).toBeGreaterThan(0);
-            
+
             // All broadcasted messages should contain the same state
             for (const broadcast of broadcastedMessages) {
               if (broadcast.type === 'playbackStateChange' && broadcast.state) {
@@ -303,17 +303,17 @@ describe('Service Worker Module - Property Tests', () => {
           async (status) => {
             // Clear previous broadcasts
             broadcastedMessages = [];
-            
+
             // Update state
             await serviceWorkerModule.updatePlaybackState({ status });
-            
+
             // Should have broadcasts to tabs (2 tabs in mock) and popup
             const tabBroadcasts = broadcastedMessages.filter(m => m.target.startsWith('tab-'));
             const popupBroadcasts = broadcastedMessages.filter(m => m.target === 'popup');
-            
+
             // Should broadcast to all tabs
             expect(tabBroadcasts.length).toBe(2);
-            
+
             // Should attempt to broadcast to popup
             expect(popupBroadcasts.length).toBe(1);
           }
@@ -333,19 +333,19 @@ describe('Service Worker Module - Property Tests', () => {
           async (stateUpdate) => {
             // Update state
             await serviceWorkerModule.updatePlaybackState(stateUpdate);
-            
+
             // Query state via handler (simulates content script or popup query)
             const response = serviceWorkerModule.handleGetState();
-            
+
             // Response should be successful
             expect(response.success).toBe(true);
             expect(response.state).toBeDefined();
-            
+
             // State should match what was set
             expect(response.state.status).toBe(stateUpdate.status);
             expect(response.state.speed).toBe(stateUpdate.speed);
             expect(response.state.currentTime).toBe(stateUpdate.currentTime);
-            
+
             // State should also match direct query
             const directState = serviceWorkerModule.getPlaybackState();
             expect(response.state.status).toBe(directState.status);
@@ -372,14 +372,14 @@ describe('Service Worker Module - Property Tests', () => {
             for (const update of updates) {
               await serviceWorkerModule.updatePlaybackState(update);
             }
-            
+
             // Final state should match last update
             const lastUpdate = updates[updates.length - 1];
             const finalState = serviceWorkerModule.getPlaybackState();
-            
+
             expect(finalState.status).toBe(lastUpdate.status);
             expect(finalState.speed).toBe(lastUpdate.speed);
-            
+
             // GET_STATE should return same final state
             const response = serviceWorkerModule.handleGetState();
             expect(response.state.status).toBe(lastUpdate.status);
@@ -398,7 +398,7 @@ describe('Service Worker Module - Property Tests', () => {
    * initiate playback of the next paragraph (currentParagraphIndex + 1).
    */
   describe('Property 2: Auto-Continue Triggers Next Paragraph', () => {
-    
+
     it('should request next paragraph when auto-continue is enabled and not at last paragraph', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -408,10 +408,10 @@ describe('Service Worker Module - Property Tests', () => {
           fc.nat({ max: 50 }).map(n => n + 2), // At least 2 paragraphs
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
-            
+
             // Clear previous messages
             tabMessages = [];
-            
+
             // Set up state with auto-continue enabled and not at last paragraph
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -419,15 +419,15 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Simulate having an active tab
             const mockTabId = 123;
             // We need to set audioContext.tabId - access it through the module
             // Since audioContext is internal, we'll test via handleAudioEnded behavior
-            
+
             // For this test, we verify the logic by checking state after handleAudioEnded
             // The function should attempt to request next paragraph
-            
+
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.autoContinue).toBe(true);
             expect(state.currentParagraphIndex).toBe(currentParagraphIndex);
@@ -446,7 +446,7 @@ describe('Service Worker Module - Property Tests', () => {
           fc.nat({ max: 99 }).map(n => n + 1),
           async (totalParagraphs) => {
             const lastParagraphIndex = totalParagraphs - 1;
-            
+
             // Set up state at last paragraph with auto-continue enabled
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -454,14 +454,14 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             const state = serviceWorkerModule.getPlaybackState();
-            
+
             // Verify we're at the last paragraph
             expect(state.currentParagraphIndex).toBe(lastParagraphIndex);
             expect(state.totalParagraphs).toBe(totalParagraphs);
             expect(state.currentParagraphIndex >= state.totalParagraphs - 1).toBe(true);
-            
+
             // When handleAudioEnded is called, it should stop (not continue)
             // because currentParagraphIndex >= totalParagraphs - 1
           }
@@ -477,7 +477,7 @@ describe('Service Worker Module - Property Tests', () => {
    * the playback status should transition to idle and no new paragraph should be requested.
    */
   describe('Property 3: Disabled Auto-Continue Stops Playback', () => {
-    
+
     it('should not request next paragraph when auto-continue is disabled', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -487,7 +487,7 @@ describe('Service Worker Module - Property Tests', () => {
           fc.nat({ max: 50 }).map(n => n + 2),
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
-            
+
             // Set up state with auto-continue DISABLED
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: false,
@@ -495,14 +495,14 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             const state = serviceWorkerModule.getPlaybackState();
-            
+
             // Verify auto-continue is disabled
             expect(state.autoContinue).toBe(false);
             expect(state.currentParagraphIndex).toBe(currentParagraphIndex);
             expect(state.totalParagraphs).toBe(totalParagraphs);
-            
+
             // Even though there are more paragraphs, auto-continue being false
             // means handleAudioEnded should stop playback
           }
@@ -518,7 +518,7 @@ describe('Service Worker Module - Property Tests', () => {
           fc.nat({ max: 50 }).map(n => n + 2),
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
-            
+
             // Set up state with auto-continue disabled
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: false,
@@ -526,10 +526,10 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Call handleAudioEnded - should stop playback
             await serviceWorkerModule.handleAudioEnded();
-            
+
             // State should be idle after audio ended with auto-continue disabled
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.status).toBe('idle');
@@ -546,12 +546,12 @@ describe('Service Worker Module - Property Tests', () => {
           async (autoContinueValue) => {
             // Set auto-continue via handler
             const result = await serviceWorkerModule.handleSetAutoContinue({ autoContinue: autoContinueValue });
-            
+
             expect(result.success).toBe(true);
-            
+
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.autoContinue).toBe(autoContinueValue);
-            
+
             // Should be persisted to storage
             expect(mockStorage.get('autoContinue')).toBe(autoContinueValue);
           }
@@ -567,7 +567,7 @@ describe('Service Worker Module - Property Tests', () => {
    * all other components should receive the updated state and reflect the new value.
    */
   describe('Property 4: Auto-Continue State Synchronization', () => {
-    
+
     it('should broadcast autoContinue state to all components when changed', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -575,22 +575,22 @@ describe('Service Worker Module - Property Tests', () => {
           async (autoContinueValue) => {
             // Clear previous broadcasts
             broadcastedMessages = [];
-            
+
             // Change auto-continue setting via handler (simulates popup or floating player toggle)
             const result = await serviceWorkerModule.handleSetAutoContinue({ autoContinue: autoContinueValue });
-            
+
             expect(result.success).toBe(true);
-            
+
             // Verify broadcasts were sent to all tabs and popup
             const tabBroadcasts = broadcastedMessages.filter(m => m.target.startsWith('tab-'));
             const popupBroadcasts = broadcastedMessages.filter(m => m.target === 'popup');
-            
+
             // Should broadcast to all tabs (2 tabs in mock)
             expect(tabBroadcasts.length).toBe(2);
-            
+
             // Should attempt to broadcast to popup
             expect(popupBroadcasts.length).toBe(1);
-            
+
             // All broadcasts should contain the correct autoContinue value
             for (const broadcast of broadcastedMessages) {
               if (broadcast.type === 'playbackStateChange' && broadcast.state) {
@@ -610,15 +610,15 @@ describe('Service Worker Module - Property Tests', () => {
           async (autoContinueValue) => {
             // Set auto-continue value
             await serviceWorkerModule.handleSetAutoContinue({ autoContinue: autoContinueValue });
-            
+
             // Query state via GET_STATE handler (simulates content script or popup query)
             const response = serviceWorkerModule.handleGetState();
-            
+
             // Response should be successful and include autoContinue
             expect(response.success).toBe(true);
             expect(response.state).toBeDefined();
             expect(response.state.autoContinue).toBe(autoContinueValue);
-            
+
             // Should match direct state query
             const directState = serviceWorkerModule.getPlaybackState();
             expect(response.state.autoContinue).toBe(directState.autoContinue);
@@ -637,18 +637,18 @@ describe('Service Worker Module - Property Tests', () => {
             for (const value of toggleSequence) {
               await serviceWorkerModule.handleSetAutoContinue({ autoContinue: value });
             }
-            
+
             // Final state should match last toggle value
             const lastValue = toggleSequence[toggleSequence.length - 1];
-            
+
             // Check via direct state query
             const directState = serviceWorkerModule.getPlaybackState();
             expect(directState.autoContinue).toBe(lastValue);
-            
+
             // Check via GET_STATE handler
             const response = serviceWorkerModule.handleGetState();
             expect(response.state.autoContinue).toBe(lastValue);
-            
+
             // Check storage persistence
             expect(mockStorage.get('autoContinue')).toBe(lastValue);
           }
@@ -666,26 +666,26 @@ describe('Service Worker Module - Property Tests', () => {
           async (autoContinueValue, status, speed) => {
             // Clear previous broadcasts
             broadcastedMessages = [];
-            
+
             // Set auto-continue
             await serviceWorkerModule.handleSetAutoContinue({ autoContinue: autoContinueValue });
-            
+
             // Update other state properties
             await serviceWorkerModule.updatePlaybackState({ status, speed });
-            
+
             // Get final state
             const state = serviceWorkerModule.getPlaybackState();
-            
+
             // autoContinue should still be correct after other state changes
             expect(state.autoContinue).toBe(autoContinueValue);
             expect(state.status).toBe(status);
             expect(state.speed).toBe(speed);
-            
+
             // All broadcasts should include autoContinue
             const stateChangeBroadcasts = broadcastedMessages.filter(
               m => m.type === 'playbackStateChange' && m.state
             );
-            
+
             // The last broadcast should have all correct values
             if (stateChangeBroadcasts.length > 0) {
               const lastBroadcast = stateChangeBroadcasts[stateChangeBroadcasts.length - 1];
@@ -705,7 +705,7 @@ describe('Service Worker Module - Property Tests', () => {
    * the service worker should initiate a preload request for the next paragraph.
    */
   describe('Property 5: Preload Triggers When Conditions Met', () => {
-    
+
     it('should initiate preload when auto-continue enabled and next paragraph exists', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -716,11 +716,11 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Clear previous state
             serviceWorkerModule.clearPreloadState();
             tabMessages = [];
-            
+
             // Set up state with auto-continue enabled and not at last paragraph
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -728,20 +728,20 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Call initiatePreload
             await serviceWorkerModule.initiatePreload(currentParagraphIndex);
-            
+
             // Verify that a GET_NEXT_PARAGRAPH message was sent for the next paragraph
             // This is the key property: when conditions are met, preload is initiated
             const nextParagraphRequests = tabMessages.filter(
-              m => m.message.type === 'getNextParagraph' && 
+              m => m.message.type === 'getNextParagraph' &&
                    m.message.paragraphIndex === currentParagraphIndex + 1
             );
-            
+
             expect(nextParagraphRequests.length).toBe(1);
           }
         ),
@@ -757,11 +757,11 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Clear previous state
             serviceWorkerModule.clearPreloadState();
             tabMessages = [];
-            
+
             // Set up state with auto-continue DISABLED
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: false,
@@ -769,20 +769,20 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Call initiatePreload
             await serviceWorkerModule.initiatePreload(currentParagraphIndex);
-            
+
             // Verify that NO GET_NEXT_PARAGRAPH message was sent
             const nextParagraphRequests = tabMessages.filter(
               m => m.message.type === 'getNextParagraph'
             );
-            
+
             expect(nextParagraphRequests.length).toBe(0);
-            
+
             // Verify preload state was not set
             const preloadState = serviceWorkerModule.getPreloadState();
             expect(preloadState.paragraphIndex).toBeNull();
@@ -800,11 +800,11 @@ describe('Service Worker Module - Property Tests', () => {
           async (totalParagraphs) => {
             const lastParagraphIndex = totalParagraphs - 1;
             const mockTabId = 123;
-            
+
             // Clear previous state
             serviceWorkerModule.clearPreloadState();
             tabMessages = [];
-            
+
             // Set up state at last paragraph with auto-continue enabled
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -812,20 +812,20 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Call initiatePreload
             await serviceWorkerModule.initiatePreload(lastParagraphIndex);
-            
+
             // Verify that NO GET_NEXT_PARAGRAPH message was sent
             const nextParagraphRequests = tabMessages.filter(
               m => m.message.type === 'getNextParagraph'
             );
-            
+
             expect(nextParagraphRequests.length).toBe(0);
-            
+
             // Verify preload state was not set
             const preloadState = serviceWorkerModule.getPreloadState();
             expect(preloadState.paragraphIndex).toBeNull();
@@ -842,11 +842,11 @@ describe('Service Worker Module - Property Tests', () => {
           fc.nat({ max: 50 }).map(n => n + 2),
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
-            
+
             // Clear previous state
             serviceWorkerModule.clearPreloadState();
             tabMessages = [];
-            
+
             // Set up state with auto-continue enabled
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -854,18 +854,18 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set NO active tab ID
             serviceWorkerModule.setAudioContextTabId(null);
-            
+
             // Call initiatePreload
             await serviceWorkerModule.initiatePreload(currentParagraphIndex);
-            
+
             // Verify that NO GET_NEXT_PARAGRAPH message was sent
             const nextParagraphRequests = tabMessages.filter(
               m => m.message.type === 'getNextParagraph'
             );
-            
+
             expect(nextParagraphRequests.length).toBe(0);
           }
         ),
@@ -881,7 +881,7 @@ describe('Service Worker Module - Property Tests', () => {
    * additional API calls.
    */
   describe('Property 6: Preloaded Audio Used Immediately', () => {
-    
+
     it('should use preloaded audio immediately when available for next paragraph', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -893,11 +893,11 @@ describe('Service Worker Module - Property Tests', () => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const nextIndex = currentParagraphIndex + 1;
             const mockTabId = 123;
-            
+
             // Clear previous state
             serviceWorkerModule.clearPreloadState();
             tabMessages = [];
-            
+
             // Set up playback state
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -905,21 +905,21 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Manually set preload state to simulate preloaded audio
             // Access preloadState through the module's internal state
             // We'll verify the behavior by checking that handleAudioEnded
             // uses the preloaded audio path when preload state is set
-            
+
             // First, verify the state is set up correctly
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.autoContinue).toBe(true);
             expect(state.currentParagraphIndex).toBe(currentParagraphIndex);
             expect(state.totalParagraphs).toBe(totalParagraphs);
-            
+
             // The key property: when preloaded audio is available for nextIndex,
             // handleAudioEnded should use it immediately without additional API calls
             // This is verified by the implementation using playPreloadedAudio
@@ -938,7 +938,7 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const nextIndex = currentParagraphIndex + 1;
-            
+
             // Set up state
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -946,12 +946,12 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Verify the state setup
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.autoContinue).toBe(true);
             expect(currentParagraphIndex < totalParagraphs - 1).toBe(true);
-            
+
             // The property: when playPreloadedAudio is called, it should:
             // 1. Update status to PLAYING
             // 2. Update currentParagraphIndex to the new index
@@ -970,14 +970,14 @@ describe('Service Worker Module - Property Tests', () => {
           async (paragraphIndex) => {
             // Clear preload state
             serviceWorkerModule.clearPreloadState();
-            
+
             // Verify preload state is cleared
             const preloadState = serviceWorkerModule.getPreloadState();
             expect(preloadState.paragraphIndex).toBeNull();
             expect(preloadState.audioData).toBeNull();
             expect(preloadState.alignmentData).toBeNull();
             expect(preloadState.pendingRequest).toBeNull();
-            
+
             // The property: after playPreloadedAudio completes,
             // preload state should be cleared to prepare for next preload
           }
@@ -994,7 +994,7 @@ describe('Service Worker Module - Property Tests', () => {
    * to complete before starting playback.
    */
   describe('Property 7: Pending Preload Awaited', () => {
-    
+
     it('should wait for pending preload when audio ends and preload is in-flight', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -1004,10 +1004,10 @@ describe('Service Worker Module - Property Tests', () => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const nextIndex = currentParagraphIndex + 1;
             const mockTabId = 123;
-            
+
             // Clear previous state
             serviceWorkerModule.clearPreloadState();
-            
+
             // Set up playback state
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -1015,17 +1015,17 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Verify state is set up correctly
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.autoContinue).toBe(true);
             expect(state.currentParagraphIndex).toBe(currentParagraphIndex);
             expect(state.totalParagraphs).toBe(totalParagraphs);
             expect(currentParagraphIndex < totalParagraphs - 1).toBe(true);
-            
+
             // The key property: when handleAudioEnded is called and
             // preloadState.paragraphIndex === nextIndex && preloadState.pendingRequest exists,
             // the service worker should:
@@ -1045,7 +1045,7 @@ describe('Service Worker Module - Property Tests', () => {
           fc.nat({ max: 50 }).map(n => n + 2),
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
-            
+
             // Set up state
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -1053,12 +1053,12 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // The property: when waiting for a pending preload,
             // the status should transition to LOADING to indicate
             // that the system is preparing the next paragraph
             // This provides user feedback during the wait
-            
+
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.autoContinue).toBe(true);
           }
@@ -1075,11 +1075,11 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Clear previous state
             serviceWorkerModule.clearPreloadState();
             tabMessages = [];
-            
+
             // Set up state
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -1087,14 +1087,14 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // The property: if the pending preload request fails,
             // handleAudioEnded should fall back to requestNextParagraph
             // to load audio on-demand, ensuring playback continues
-            
+
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.autoContinue).toBe(true);
             expect(currentParagraphIndex < totalParagraphs - 1).toBe(true);
@@ -1110,12 +1110,12 @@ describe('Service Worker Module - Property Tests', () => {
    * For any playback state where currentTime >= SKIP_PREVIOUS_THRESHOLD (3 seconds),
    * calling handleSkipPrevious should result in currentParagraphIndex remaining unchanged
    * and currentTime being reset to 0.
-   * 
+   *
    * Feature: paragraph-skip-controls, Property 2: Skip previous restarts when time >= threshold
    * Validates: Requirements 2.2, 3.3
    */
   describe('Property 2: Skip Previous Restarts When Time >= Threshold', () => {
-    
+
     it('should restart current paragraph when time >= 3 seconds', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -1128,10 +1128,10 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs, currentTime) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Clear previous state
             tabMessages = [];
-            
+
             // Set up playback state with time >= threshold
             await serviceWorkerModule.updatePlaybackState({
               status: 'playing',
@@ -1139,21 +1139,21 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               currentTime
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Call handleSkipPrevious
             await serviceWorkerModule.handleSkipPrevious();
-            
+
             // Verify that a GET_NEXT_PARAGRAPH message was sent for the SAME paragraph (restart)
             const paragraphRequests = tabMessages.filter(
-              m => m.message.type === 'getNextParagraph' && 
+              m => m.message.type === 'getNextParagraph' &&
                    m.message.paragraphIndex === currentParagraphIndex
             );
-            
+
             expect(paragraphRequests.length).toBe(1);
-            
+
             // Verify the state still has the same paragraph index
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.currentParagraphIndex).toBe(currentParagraphIndex);
@@ -1174,10 +1174,10 @@ describe('Service Worker Module - Property Tests', () => {
           async (totalParagraphs, currentTime) => {
             const currentParagraphIndex = 0; // First paragraph
             const mockTabId = 123;
-            
+
             // Clear previous state
             tabMessages = [];
-            
+
             // Set up playback state at first paragraph
             await serviceWorkerModule.updatePlaybackState({
               status: 'playing',
@@ -1185,21 +1185,21 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               currentTime
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Call handleSkipPrevious
             await serviceWorkerModule.handleSkipPrevious();
-            
+
             // Verify that a GET_NEXT_PARAGRAPH message was sent for the SAME paragraph (restart)
             const paragraphRequests = tabMessages.filter(
-              m => m.message.type === 'getNextParagraph' && 
+              m => m.message.type === 'getNextParagraph' &&
                    m.message.paragraphIndex === 0
             );
-            
+
             expect(paragraphRequests.length).toBe(1);
-            
+
             // Verify the state still has paragraph index 0
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.currentParagraphIndex).toBe(0);
@@ -1216,12 +1216,12 @@ describe('Service Worker Module - Property Tests', () => {
    * For any playback state where currentTime < SKIP_PREVIOUS_THRESHOLD (3 seconds)
    * AND currentParagraphIndex > 0, calling handleSkipPrevious should result in
    * currentParagraphIndex being decremented by 1.
-   * 
+   *
    * Feature: paragraph-skip-controls, Property 3: Skip previous goes back when time < threshold
    * Validates: Requirements 2.3, 3.2
    */
   describe('Property 3: Skip Previous Goes Back When Time < Threshold', () => {
-    
+
     it('should go to previous paragraph when time < 3 seconds and previous exists', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -1234,10 +1234,10 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs, currentTime) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Clear previous state
             tabMessages = [];
-            
+
             // Set up playback state with time < threshold and not at first paragraph
             await serviceWorkerModule.updatePlaybackState({
               status: 'playing',
@@ -1245,21 +1245,21 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               currentTime
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Call handleSkipPrevious
             await serviceWorkerModule.handleSkipPrevious();
-            
+
             // Verify that a GET_NEXT_PARAGRAPH message was sent for the PREVIOUS paragraph
             const paragraphRequests = tabMessages.filter(
-              m => m.message.type === 'getNextParagraph' && 
+              m => m.message.type === 'getNextParagraph' &&
                    m.message.paragraphIndex === currentParagraphIndex - 1
             );
-            
+
             expect(paragraphRequests.length).toBe(1);
-            
+
             // Verify the state has the previous paragraph index
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.currentParagraphIndex).toBe(currentParagraphIndex - 1);
@@ -1282,10 +1282,10 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, totalParagraphs, currentTime) => {
             const mockTabId = 123;
             const expectedPreviousIndex = currentParagraphIndex - 1;
-            
+
             // Clear previous state
             tabMessages = [];
-            
+
             // Set up playback state
             await serviceWorkerModule.updatePlaybackState({
               status: 'playing',
@@ -1293,13 +1293,13 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               currentTime
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Call handleSkipPrevious
             await serviceWorkerModule.handleSkipPrevious();
-            
+
             // Verify the state has exactly the previous paragraph index
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.currentParagraphIndex).toBe(expectedPreviousIndex);
@@ -1314,12 +1314,12 @@ describe('Service Worker Module - Property Tests', () => {
    * Property 4: Skip Buttons Disabled State Reflects Playback Status
    * For any playback status, the skip next and skip previous buttons should be
    * disabled if and only if the status is IDLE or LOADING.
-   * 
+   *
    * Feature: paragraph-skip-controls, Property 4: Skip buttons disabled state reflects playback status
    * Validates: Requirements 1.4, 1.5, 2.5, 2.6, 5.1
    */
   describe('Property 4: Skip Buttons Disabled State Reflects Playback Status', () => {
-    
+
     it('should have skip buttons disabled when status is IDLE or LOADING', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -1332,13 +1332,13 @@ describe('Service Worker Module - Property Tests', () => {
               currentParagraphIndex: 5,
               totalParagraphs: 10
             });
-            
+
             // Get the state
             const state = serviceWorkerModule.getPlaybackState();
-            
+
             // Verify the status is set correctly
             expect(state.status).toBe(status);
-            
+
             // The property: when status is IDLE or LOADING, skip buttons should be disabled
             // This is verified by the FloatingPlayer.updatePlaybackState logic:
             // skipButtonsDisabled = status === 'idle' || status === 'loading'
@@ -1362,13 +1362,13 @@ describe('Service Worker Module - Property Tests', () => {
               currentParagraphIndex: 5,
               totalParagraphs: 10
             });
-            
+
             // Get the state
             const state = serviceWorkerModule.getPlaybackState();
-            
+
             // Verify the status is set correctly
             expect(state.status).toBe(status);
-            
+
             // The property: when status is PLAYING or PAUSED, skip buttons should be enabled
             const shouldBeDisabled = state.status === 'idle' || state.status === 'loading';
             expect(shouldBeDisabled).toBe(false);
@@ -1390,14 +1390,14 @@ describe('Service Worker Module - Property Tests', () => {
               currentParagraphIndex: 3,
               totalParagraphs: 10
             });
-            
+
             // Get the state
             const state = serviceWorkerModule.getPlaybackState();
-            
+
             // Calculate expected disabled state
             const expectedDisabled = status === 'idle' || status === 'loading';
             const actualDisabled = state.status === 'idle' || state.status === 'loading';
-            
+
             // Verify the disabled state calculation is correct
             expect(actualDisabled).toBe(expectedDisabled);
           }
@@ -1418,13 +1418,13 @@ describe('Service Worker Module - Property Tests', () => {
             for (const status of statusSequence) {
               // Update playback state
               await serviceWorkerModule.updatePlaybackState({ status });
-              
+
               // Get the state
               const state = serviceWorkerModule.getPlaybackState();
-              
+
               // Verify the status was updated
               expect(state.status).toBe(status);
-              
+
               // Verify the disabled state is correct for this status
               const expectedDisabled = status === 'idle' || status === 'loading';
               const actualDisabled = state.status === 'idle' || state.status === 'loading';
@@ -1446,7 +1446,7 @@ describe('Service Worker Module - Property Tests', () => {
    * should be cancelled and any cached preload audio should be cleared.
    */
   describe('Property 8: Preload Cleanup on Disable', () => {
-    
+
     it('should clear preload state when auto-continue is disabled', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -1457,7 +1457,7 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Set up state with auto-continue enabled
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -1465,18 +1465,18 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Initiate preload to populate preload state
             await serviceWorkerModule.initiatePreload(currentParagraphIndex);
-            
+
             // Now disable auto-continue
             const result = await serviceWorkerModule.handleSetAutoContinue({ autoContinue: false });
-            
+
             expect(result.success).toBe(true);
-            
+
             // Verify preload state is cleared
             const preloadState = serviceWorkerModule.getPreloadState();
             expect(preloadState.paragraphIndex).toBeNull();
@@ -1497,10 +1497,10 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Clear previous state
             serviceWorkerModule.clearPreloadState();
-            
+
             // Set up state with auto-continue enabled
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -1508,22 +1508,22 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Initiate preload
             await serviceWorkerModule.initiatePreload(currentParagraphIndex);
-            
+
             // Get preload state before enabling (should have data)
             const preloadStateBefore = serviceWorkerModule.getPreloadState();
             const hadPreload = preloadStateBefore.paragraphIndex !== null;
-            
+
             // Enable auto-continue (should NOT clear preload)
             const result = await serviceWorkerModule.handleSetAutoContinue({ autoContinue: true });
-            
+
             expect(result.success).toBe(true);
-            
+
             // Preload state should remain unchanged when enabling
             const preloadStateAfter = serviceWorkerModule.getPreloadState();
             if (hadPreload) {
@@ -1543,7 +1543,7 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Set up state with auto-continue enabled
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -1551,23 +1551,23 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Initiate preload
             await serviceWorkerModule.initiatePreload(currentParagraphIndex);
-            
+
             // Stop playback
             await serviceWorkerModule.handleStop();
-            
+
             // Verify preload state is cleared
             const preloadState = serviceWorkerModule.getPreloadState();
             expect(preloadState.paragraphIndex).toBeNull();
             expect(preloadState.audioData).toBeNull();
             expect(preloadState.alignmentData).toBeNull();
             expect(preloadState.pendingRequest).toBeNull();
-            
+
             // Verify playback state is idle
             const playbackState = serviceWorkerModule.getPlaybackState();
             expect(playbackState.status).toBe('idle');
@@ -1585,7 +1585,7 @@ describe('Service Worker Module - Property Tests', () => {
    * where N ≠ M + 1, the preloaded audio should be discarded.
    */
   describe('Property 9: Preload Invalidation on Skip', () => {
-    
+
     it('should clear preload state when jumping to a different paragraph', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -1597,7 +1597,7 @@ describe('Service Worker Module - Property Tests', () => {
           fc.nat({ max: 50 }).map(n => n + 52),
           async (currentParagraphIndex, targetParagraphIndex, totalParagraphs) => {
             const mockTabId = 123;
-            
+
             // Set up state with auto-continue enabled
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -1605,20 +1605,20 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Initiate preload for next paragraph
             await serviceWorkerModule.initiatePreload(currentParagraphIndex);
-            
+
             // Jump to a different paragraph
             await serviceWorkerModule.handleJumpToParagraph({
               paragraphIndex: targetParagraphIndex,
               text: `Paragraph ${targetParagraphIndex} text`,
               tabId: mockTabId
             });
-            
+
             // Verify preload state is cleared after jump
             // (handleJumpToParagraph calls clearPreloadState before handleStop)
             const preloadState = serviceWorkerModule.getPreloadState();
@@ -1643,7 +1643,7 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, skipAmount, totalParagraphs) => {
             const mockTabId = 123;
             const targetParagraphIndex = currentParagraphIndex + skipAmount;
-            
+
             // Set up state
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -1651,20 +1651,20 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Initiate preload for next paragraph (currentParagraphIndex + 1)
             await serviceWorkerModule.initiatePreload(currentParagraphIndex);
-            
+
             // Jump forward multiple paragraphs (skipping past the preloaded one)
             await serviceWorkerModule.handleJumpToParagraph({
               paragraphIndex: targetParagraphIndex,
               text: `Paragraph ${targetParagraphIndex} text`,
               tabId: mockTabId
             });
-            
+
             // Preload state should be cleared since we skipped past it
             const preloadState = serviceWorkerModule.getPreloadState();
             expect(preloadState.paragraphIndex).toBeNull();
@@ -1686,7 +1686,7 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, backwardSkip, totalParagraphs) => {
             const mockTabId = 123;
             const targetParagraphIndex = currentParagraphIndex - backwardSkip;
-            
+
             // Set up state
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -1694,20 +1694,20 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Initiate preload for next paragraph
             await serviceWorkerModule.initiatePreload(currentParagraphIndex);
-            
+
             // Jump backward
             await serviceWorkerModule.handleJumpToParagraph({
               paragraphIndex: targetParagraphIndex,
               text: `Paragraph ${targetParagraphIndex} text`,
               tabId: mockTabId
             });
-            
+
             // Preload state should be cleared since we jumped backward
             const preloadState = serviceWorkerModule.getPreloadState();
             expect(preloadState.paragraphIndex).toBeNull();
@@ -1725,7 +1725,7 @@ describe('Service Worker Module - Property Tests', () => {
    * should fall back to loading audio on-demand for the next paragraph.
    */
   describe('Property 10: Preload Failure Fallback', () => {
-    
+
     it('should fall back to on-demand loading when preload fails', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -1736,11 +1736,11 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Clear previous state
             serviceWorkerModule.clearPreloadState();
             tabMessages = [];
-            
+
             // Set up state with auto-continue enabled
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -1748,29 +1748,29 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Simulate preload failure by not having any preloaded audio
             // (preloadState is already cleared)
             const preloadState = serviceWorkerModule.getPreloadState();
             expect(preloadState.paragraphIndex).toBeNull();
             expect(preloadState.audioData).toBeNull();
-            
+
             // When handleAudioEnded is called with no preloaded audio,
             // it should fall back to requestNextParagraph (on-demand loading)
             // This is the key property: preload failure leads to on-demand fallback
-            
+
             // Call handleAudioEnded
             await serviceWorkerModule.handleAudioEnded();
-            
+
             // Verify that a GET_NEXT_PARAGRAPH message was sent (on-demand request)
             const nextParagraphRequests = tabMessages.filter(
-              m => m.message.type === 'getNextParagraph' && 
+              m => m.message.type === 'getNextParagraph' &&
                    m.message.paragraphIndex === currentParagraphIndex + 1
             );
-            
+
             // Should have requested the next paragraph on-demand
             expect(nextParagraphRequests.length).toBeGreaterThan(0);
           }
@@ -1787,11 +1787,11 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Clear previous state
             serviceWorkerModule.clearPreloadState();
             tabMessages = [];
-            
+
             // Set up state
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -1799,23 +1799,23 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Verify no preload is available
             const preloadState = serviceWorkerModule.getPreloadState();
             expect(preloadState.audioData).toBeNull();
-            
+
             // Call handleAudioEnded - should fall back to on-demand
             await serviceWorkerModule.handleAudioEnded();
-            
+
             // The system should attempt to continue playback via on-demand loading
             // This is verified by checking that requestNextParagraph was called
             const nextParagraphRequests = tabMessages.filter(
               m => m.message.type === 'getNextParagraph'
             );
-            
+
             expect(nextParagraphRequests.length).toBeGreaterThan(0);
           }
         ),
@@ -1831,10 +1831,10 @@ describe('Service Worker Module - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Clear previous state
             serviceWorkerModule.clearPreloadState();
-            
+
             // Set up state
             await serviceWorkerModule.updatePlaybackState({
               autoContinue: true,
@@ -1842,18 +1842,18 @@ describe('Service Worker Module - Property Tests', () => {
               totalParagraphs,
               status: 'playing'
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Initiate preload - this will fail due to missing API key
             // but should not throw an error
             await serviceWorkerModule.initiatePreload(currentParagraphIndex);
-            
+
             // Preload state should be cleared after failure
             const preloadState = serviceWorkerModule.getPreloadState();
             expect(preloadState.audioData).toBeNull();
-            
+
             // The system should still be in a valid state
             const playbackState = serviceWorkerModule.getPlaybackState();
             expect(playbackState.autoContinue).toBe(true);
@@ -1868,7 +1868,7 @@ describe('Service Worker Module - Property Tests', () => {
 
 /**
  * Property-based tests for Paragraph Skip Controls
- * 
+ *
  * Feature: paragraph-skip-controls
  */
 describe('Paragraph Skip Controls - Property Tests', () => {
@@ -1878,7 +1878,7 @@ describe('Paragraph Skip Controls - Property Tests', () => {
     tabMessages = [];
     chromeMock.runtime.lastError = null;
     vi.clearAllMocks();
-    
+
     // Reset playback state
     serviceWorkerModule.clearPreloadState();
   });
@@ -1888,12 +1888,12 @@ describe('Paragraph Skip Controls - Property Tests', () => {
    * For any playback state where currentParagraphIndex < totalParagraphs - 1,
    * calling handleSkipNext should result in currentParagraphIndex being incremented by 1
    * and playback status transitioning through LOADING to PLAYING.
-   * 
+   *
    * Feature: paragraph-skip-controls, Property 1: Skip next advances paragraph index
    * Validates: Requirements 1.2
    */
   describe('Property 1: Skip Next Advances Paragraph Index', () => {
-    
+
     it('should advance paragraph index by 1 when skip next is called and next paragraph exists', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -1904,10 +1904,10 @@ describe('Paragraph Skip Controls - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Clear previous state
             tabMessages = [];
-            
+
             // Set up playback state with a valid current paragraph
             await serviceWorkerModule.updatePlaybackState({
               status: 'playing',
@@ -1915,24 +1915,24 @@ describe('Paragraph Skip Controls - Property Tests', () => {
               totalParagraphs,
               currentTime: 5 // Some time into playback
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Call handleSkipNext
             const result = await serviceWorkerModule.handleSkipNext();
-            
+
             // Verify the result indicates success or loading state
             // (handleSkipNext calls requestAndPlayParagraph which updates state)
-            
+
             // Verify that a GET_NEXT_PARAGRAPH message was sent for the next paragraph
             const nextParagraphRequests = tabMessages.filter(
-              m => m.message.type === 'getNextParagraph' && 
+              m => m.message.type === 'getNextParagraph' &&
                    m.message.paragraphIndex === currentParagraphIndex + 1
             );
-            
+
             expect(nextParagraphRequests.length).toBe(1);
-            
+
             // Verify the state was updated to the next paragraph index
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.currentParagraphIndex).toBe(currentParagraphIndex + 1);
@@ -1951,7 +1951,7 @@ describe('Paragraph Skip Controls - Property Tests', () => {
           async (currentParagraphIndex, extraParagraphs, currentTime) => {
             const totalParagraphs = currentParagraphIndex + extraParagraphs;
             const mockTabId = 123;
-            
+
             // Set up playback state with some elapsed time
             await serviceWorkerModule.updatePlaybackState({
               status: 'playing',
@@ -1959,13 +1959,13 @@ describe('Paragraph Skip Controls - Property Tests', () => {
               totalParagraphs,
               currentTime
             });
-            
+
             // Set the active tab ID
             serviceWorkerModule.setAudioContextTabId(mockTabId);
-            
+
             // Call handleSkipNext
             await serviceWorkerModule.handleSkipNext();
-            
+
             // Verify currentTime was reset to 0
             const state = serviceWorkerModule.getPlaybackState();
             expect(state.currentTime).toBe(0);
@@ -1980,7 +1980,7 @@ describe('Paragraph Skip Controls - Property Tests', () => {
 
 /**
  * Unit tests for Paragraph Skip Controls - Edge Cases
- * 
+ *
  * Feature: paragraph-skip-controls
  */
 describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
@@ -1990,7 +1990,7 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
     tabMessages = [];
     chromeMock.runtime.lastError = null;
     vi.clearAllMocks();
-    
+
     // Reset playback state
     serviceWorkerModule.clearPreloadState();
   });
@@ -1998,16 +1998,16 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
   /**
    * Unit test for skip next at last paragraph
    * Verifies handleSkipNext stops playback when at last paragraph
-   * 
+   *
    * Requirements: 1.3
    */
   describe('Skip Next at Last Paragraph', () => {
-    
+
     it('should stop playback when skip next is called at the last paragraph', async () => {
       const totalParagraphs = 5;
       const lastParagraphIndex = totalParagraphs - 1; // Index 4
       const mockTabId = 123;
-      
+
       // Set up playback state at the last paragraph
       await serviceWorkerModule.updatePlaybackState({
         status: 'playing',
@@ -2015,16 +2015,16 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
         totalParagraphs,
         currentTime: 10
       });
-      
+
       // Set the active tab ID
       serviceWorkerModule.setAudioContextTabId(mockTabId);
-      
+
       // Call handleSkipNext
       const result = await serviceWorkerModule.handleSkipNext();
-      
+
       // Verify the result indicates success (handleStop returns success)
       expect(result.success).toBe(true);
-      
+
       // Verify the state transitioned to idle
       const state = serviceWorkerModule.getPlaybackState();
       expect(state.status).toBe('idle');
@@ -2036,10 +2036,10 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
       const totalParagraphs = 3;
       const lastParagraphIndex = totalParagraphs - 1; // Index 2
       const mockTabId = 123;
-      
+
       // Clear previous messages
       tabMessages = [];
-      
+
       // Set up playback state at the last paragraph
       await serviceWorkerModule.updatePlaybackState({
         status: 'playing',
@@ -2047,18 +2047,18 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
         totalParagraphs,
         currentTime: 5
       });
-      
+
       // Set the active tab ID
       serviceWorkerModule.setAudioContextTabId(mockTabId);
-      
+
       // Call handleSkipNext
       await serviceWorkerModule.handleSkipNext();
-      
+
       // Verify no GET_NEXT_PARAGRAPH message was sent
       const nextParagraphRequests = tabMessages.filter(
         m => m.message.type === 'getNextParagraph'
       );
-      
+
       expect(nextParagraphRequests.length).toBe(0);
     });
 
@@ -2066,7 +2066,7 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
       const totalParagraphs = 1;
       const currentParagraphIndex = 0;
       const mockTabId = 123;
-      
+
       // Set up playback state with only one paragraph
       await serviceWorkerModule.updatePlaybackState({
         status: 'playing',
@@ -2074,16 +2074,16 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
         totalParagraphs,
         currentTime: 2
       });
-      
+
       // Set the active tab ID
       serviceWorkerModule.setAudioContextTabId(mockTabId);
-      
+
       // Call handleSkipNext
       const result = await serviceWorkerModule.handleSkipNext();
-      
+
       // Verify the result indicates success
       expect(result.success).toBe(true);
-      
+
       // Verify the state transitioned to idle
       const state = serviceWorkerModule.getPlaybackState();
       expect(state.status).toBe('idle');
@@ -2093,7 +2093,7 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
       const totalParagraphs = 4;
       const lastParagraphIndex = totalParagraphs - 1;
       const mockTabId = 123;
-      
+
       // Set up playback state at the last paragraph
       await serviceWorkerModule.updatePlaybackState({
         status: 'playing',
@@ -2101,13 +2101,13 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
         totalParagraphs,
         currentTime: 8
       });
-      
+
       // Set the active tab ID
       serviceWorkerModule.setAudioContextTabId(mockTabId);
-      
+
       // Call handleSkipNext
       await serviceWorkerModule.handleSkipNext();
-      
+
       // Verify preload state is cleared
       const preloadState = serviceWorkerModule.getPreloadState();
       expect(preloadState.paragraphIndex).toBeNull();
@@ -2118,20 +2118,20 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
   /**
    * Unit test for skip previous at first paragraph
    * Verifies handleSkipPrevious restarts when at first paragraph with time < threshold
-   * 
+   *
    * Requirements: 2.4
    */
   describe('Skip Previous at First Paragraph', () => {
-    
+
     it('should restart current paragraph when at first paragraph with time < threshold', async () => {
       const totalParagraphs = 5;
       const firstParagraphIndex = 0;
       const mockTabId = 123;
       const currentTime = 1.5; // Less than 3 second threshold
-      
+
       // Clear previous messages
       tabMessages = [];
-      
+
       // Set up playback state at the first paragraph with time < threshold
       await serviceWorkerModule.updatePlaybackState({
         status: 'playing',
@@ -2139,21 +2139,21 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
         totalParagraphs,
         currentTime
       });
-      
+
       // Set the active tab ID
       serviceWorkerModule.setAudioContextTabId(mockTabId);
-      
+
       // Call handleSkipPrevious
       await serviceWorkerModule.handleSkipPrevious();
-      
+
       // Verify that a GET_NEXT_PARAGRAPH message was sent for the SAME paragraph (restart)
       const paragraphRequests = tabMessages.filter(
-        m => m.message.type === 'getNextParagraph' && 
+        m => m.message.type === 'getNextParagraph' &&
              m.message.paragraphIndex === firstParagraphIndex
       );
-      
+
       expect(paragraphRequests.length).toBe(1);
-      
+
       // Verify the state still has paragraph index 0
       const state = serviceWorkerModule.getPlaybackState();
       expect(state.currentParagraphIndex).toBe(0);
@@ -2165,10 +2165,10 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
       const firstParagraphIndex = 0;
       const mockTabId = 123;
       const currentTime = 5; // Greater than 3 second threshold
-      
+
       // Clear previous messages
       tabMessages = [];
-      
+
       // Set up playback state at the first paragraph with time >= threshold
       await serviceWorkerModule.updatePlaybackState({
         status: 'playing',
@@ -2176,21 +2176,21 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
         totalParagraphs,
         currentTime
       });
-      
+
       // Set the active tab ID
       serviceWorkerModule.setAudioContextTabId(mockTabId);
-      
+
       // Call handleSkipPrevious
       await serviceWorkerModule.handleSkipPrevious();
-      
+
       // Verify that a GET_NEXT_PARAGRAPH message was sent for the SAME paragraph (restart)
       const paragraphRequests = tabMessages.filter(
-        m => m.message.type === 'getNextParagraph' && 
+        m => m.message.type === 'getNextParagraph' &&
              m.message.paragraphIndex === firstParagraphIndex
       );
-      
+
       expect(paragraphRequests.length).toBe(1);
-      
+
       // Verify the state still has paragraph index 0
       const state = serviceWorkerModule.getPlaybackState();
       expect(state.currentParagraphIndex).toBe(0);
@@ -2201,10 +2201,10 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
       const firstParagraphIndex = 0;
       const mockTabId = 123;
       const currentTime = 3; // Exactly at 3 second threshold
-      
+
       // Clear previous messages
       tabMessages = [];
-      
+
       // Set up playback state at the first paragraph with time at threshold
       await serviceWorkerModule.updatePlaybackState({
         status: 'playing',
@@ -2212,19 +2212,19 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
         totalParagraphs,
         currentTime
       });
-      
+
       // Set the active tab ID
       serviceWorkerModule.setAudioContextTabId(mockTabId);
-      
+
       // Call handleSkipPrevious
       await serviceWorkerModule.handleSkipPrevious();
-      
+
       // Verify that a GET_NEXT_PARAGRAPH message was sent for the SAME paragraph (restart)
       const paragraphRequests = tabMessages.filter(
-        m => m.message.type === 'getNextParagraph' && 
+        m => m.message.type === 'getNextParagraph' &&
              m.message.paragraphIndex === firstParagraphIndex
       );
-      
+
       expect(paragraphRequests.length).toBe(1);
     });
 
@@ -2233,10 +2233,10 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
       const currentParagraphIndex = 0;
       const mockTabId = 123;
       const currentTime = 0.5; // Less than threshold
-      
+
       // Clear previous messages
       tabMessages = [];
-      
+
       // Set up playback state with only one paragraph
       await serviceWorkerModule.updatePlaybackState({
         status: 'playing',
@@ -2244,21 +2244,21 @@ describe('Paragraph Skip Controls - Unit Tests for Edge Cases', () => {
         totalParagraphs,
         currentTime
       });
-      
+
       // Set the active tab ID
       serviceWorkerModule.setAudioContextTabId(mockTabId);
-      
+
       // Call handleSkipPrevious
       await serviceWorkerModule.handleSkipPrevious();
-      
+
       // Verify that a GET_NEXT_PARAGRAPH message was sent for the SAME paragraph (restart)
       const paragraphRequests = tabMessages.filter(
-        m => m.message.type === 'getNextParagraph' && 
+        m => m.message.type === 'getNextParagraph' &&
              m.message.paragraphIndex === 0
       );
-      
+
       expect(paragraphRequests.length).toBe(1);
-      
+
       // Verify the state still has paragraph index 0
       const state = serviceWorkerModule.getPlaybackState();
       expect(state.currentParagraphIndex).toBe(0);
@@ -2370,5 +2370,31 @@ describe('Service Worker Suspension Recovery', () => {
     expect(persisted.status).toBe('paused');
     expect(persisted.currentParagraphIndex).toBe(4);
     expect(persisted.currentTime).toBe(8.25);
+  });
+});
+
+describe('PLAY without text', () => {
+  beforeEach(async () => {
+    await serviceWorkerModule.handleStop();
+    mockStorage.clear();
+    mockStorage.set('apiKey', 'test-key');
+    mockStorage.set('selectedVoiceId', 'voice-1');
+    tabMessages = [];
+    vi.clearAllMocks();
+  });
+
+  it('asks the sending tab to start reading', async () => {
+    await serviceWorkerModule.handlePlay({ tabId: 5 });
+
+    expect(tabMessages).toContainEqual({ tabId: 5, message: { type: 'startReading' } });
+  });
+
+  it('asks the active tab to start reading when the popup sends it', async () => {
+    chromeMock.tabs.query.mockResolvedValueOnce([{ id: 9 }]);
+
+    await serviceWorkerModule.handlePlay({});
+
+    expect(chromeMock.tabs.query).toHaveBeenCalledWith({ active: true, currentWindow: true });
+    expect(tabMessages).toContainEqual({ tabId: 9, message: { type: 'startReading' } });
   });
 });

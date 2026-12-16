@@ -30,6 +30,7 @@ export const MessageType = {
 
   // UI control
   SHOW_PLAYER: 'showPlayer',
+  START_READING: 'startReading',
   INITIALIZE: 'initialize',
 
   // Events to content script

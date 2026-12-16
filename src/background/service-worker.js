@@ -91,45 +91,45 @@ function clearPreloadState() {
 async function initiatePreload(currentParagraphIndex) {
   const { autoContinue, totalParagraphs } = playbackState;
   const nextIndex = currentParagraphIndex + 1;
-  
+
   // Only preload if auto-continue is enabled and there's a next paragraph
   if (!autoContinue || nextIndex >= totalParagraphs) {
     return;
   }
-  
+
   // Don't preload if already preloading or have cached the correct paragraph
   if (preloadState.paragraphIndex === nextIndex) {
     return;
   }
-  
+
   // Don't preload if no active tab
   if (!audioContext.tabId) {
     return;
   }
-  
+
   // Clear any existing preload state
   clearPreloadState();
-  
+
   // Create abort controller for this request
   preloadState.abortController = new AbortController();
   preloadState.paragraphIndex = nextIndex;
-  
+
   // Request next paragraph text from content script
   try {
     const response = await chrome.tabs.sendMessage(audioContext.tabId, {
       type: MessageType.GET_NEXT_PARAGRAPH,
       paragraphIndex: nextIndex
     });
-    
+
     if (!response?.success || !response?.text) {
       clearPreloadState();
       return;
     }
-    
+
     // Start preloading audio
     preloadState.pendingRequest = preloadAudio(response.text, nextIndex);
     await preloadState.pendingRequest;
-    
+
   } catch (error) {
     console.log('Preload failed, will load on-demand:', error.message);
     clearPreloadState();
@@ -144,11 +144,11 @@ async function initiatePreload(currentParagraphIndex) {
 async function preloadAudio(text, paragraphIndex) {
   const apiKey = await getFromStorage(STORAGE_KEYS.API_KEY);
   const voiceId = await getFromStorage(STORAGE_KEYS.SELECTED_VOICE_ID);
-  
+
   if (!apiKey || !voiceId) {
     throw new Error('Missing API key or voice');
   }
-  
+
   try {
     const response = await textToSpeech(apiKey, text, voiceId, {
       signal: preloadState.abortController?.signal
@@ -330,7 +330,7 @@ async function broadcastStateChange() {
     type: MessageType.PLAYBACK_STATE_CHANGE,
     state: getPlaybackState()
   };
-  
+
   // Broadcast to all tabs (content scripts)
   try {
     const tabs = await chrome.tabs.query({});
@@ -344,7 +344,7 @@ async function broadcastStateChange() {
   } catch (e) {
     console.error('Error broadcasting state to tabs:', e);
   }
-  
+
   // Broadcast to popup (if open) via runtime message
   // The popup listens for runtime messages with PLAYBACK_STATE_CHANGE type
   try {
@@ -375,7 +375,7 @@ function getCurrentPlaybackState() {
  */
 async function handlePlay(payload) {
   const { tabId, text, paragraphIndex = 0 } = payload;
-  
+
   // Check if already playing
   if (playbackState.status === PlaybackStatus.PLAYING) {
     return { success: false, error: 'Already playing' };
@@ -407,21 +407,21 @@ async function handlePlay(payload) {
       return requestAndPlayParagraph(playbackState.currentParagraphIndex);
     }
   }
-  
+
   // Get API key and voice
   const apiKey = await getFromStorage(STORAGE_KEYS.API_KEY);
   const voiceId = await getFromStorage(STORAGE_KEYS.SELECTED_VOICE_ID);
-  
+
   if (!apiKey) {
     return { success: false, error: 'API key not configured' };
   }
-  
+
   if (!voiceId) {
     return { success: false, error: 'Voice not selected' };
   }
-  
+
   if (!text || text.trim().length === 0) {
-    return { success: false, error: 'No text to play' };
+    return startReadingInTab(tabId);
   }
 
   const generation = ++playbackGeneration;
@@ -491,10 +491,10 @@ async function handlePause() {
   if (playbackState.status !== PlaybackStatus.PLAYING) {
     return { success: false, error: 'Not currently playing' };
   }
-  
+
   await sendToOffscreen({ type: 'pause' });
   await updatePlaybackState({ status: PlaybackStatus.PAUSED });
-  
+
   return { success: true };
 }
 
@@ -526,7 +526,7 @@ async function handleStop() {
     currentTime: 0,
     error: null
   });
-  
+
   return { success: true };
 }
 
@@ -538,24 +538,24 @@ async function handleStop() {
  */
 async function handleSetSpeed(payload) {
   const { speed } = payload;
-  
+
   // Validate speed range
   if (typeof speed !== 'number' || speed < 0.5 || speed > 3.0) {
     return { success: false, error: 'Speed must be between 0.5 and 3.0' };
   }
-  
+
   // Save to storage
   await saveToStorage(STORAGE_KEYS.PLAYBACK_SPEED, speed);
-  
+
   // Update state (position remains unchanged)
   await updatePlaybackState({ speed });
-  
+
   // Apply to current playback if playing
-  if (playbackState.status === PlaybackStatus.PLAYING || 
+  if (playbackState.status === PlaybackStatus.PLAYING ||
       playbackState.status === PlaybackStatus.PAUSED) {
     await sendToOffscreen({ type: 'setSpeed', speed });
   }
-  
+
   return { success: true };
 }
 
@@ -568,13 +568,13 @@ async function handleSetSpeed(payload) {
 async function handleSkipNext() {
   const { currentParagraphIndex, totalParagraphs } = playbackState;
   const nextIndex = currentParagraphIndex + 1;
-  
+
   // Check if next paragraph exists
   if (nextIndex >= totalParagraphs) {
     // No next paragraph - stop playback
     return handleStop();
   }
-  
+
   // Request and play next paragraph
   return requestAndPlayParagraph(nextIndex);
 }
@@ -586,12 +586,12 @@ async function handleSkipNext() {
  */
 async function handleSkipPrevious() {
   const { currentParagraphIndex, currentTime } = playbackState;
-  
+
   // If time >= threshold OR at first paragraph, restart current paragraph
   if (currentTime >= SKIP_PREVIOUS_THRESHOLD || currentParagraphIndex === 0) {
     return requestAndPlayParagraph(currentParagraphIndex);
   }
-  
+
   // Go to previous paragraph (time < threshold AND previous exists)
   return requestAndPlayParagraph(currentParagraphIndex - 1);
 }
@@ -608,10 +608,10 @@ async function handleJumpToParagraph(payload) {
   // Clear any preloaded audio that is no longer relevant
   // since the user is manually jumping to a different paragraph
   clearPreloadState();
-  
+
   // Stop current playback first
   await handleStop();
-  
+
   // Start playing from the new paragraph
   return handlePlay(payload);
 }
@@ -630,11 +630,11 @@ function handleGetState() {
  */
 async function handleGetVoices() {
   const apiKey = await getFromStorage(STORAGE_KEYS.API_KEY);
-  
+
   if (!apiKey) {
     return { success: false, error: 'API key not configured' };
   }
-  
+
   try {
     const voices = await getVoices(apiKey);
     return { success: true, voices };
@@ -651,11 +651,11 @@ async function handleGetVoices() {
  */
 async function handleSetApiKey(payload) {
   const { apiKey } = payload;
-  
+
   if (!apiKey || typeof apiKey !== 'string' || apiKey.trim().length === 0) {
     return { success: false, error: 'Invalid API key' };
   }
-  
+
   await saveToStorage(STORAGE_KEYS.API_KEY, apiKey.trim());
   return { success: true };
 }
@@ -668,11 +668,11 @@ async function handleSetApiKey(payload) {
  */
 async function handleSetVoice(payload) {
   const { voiceId } = payload;
-  
+
   if (!voiceId || typeof voiceId !== 'string' || voiceId.trim().length === 0) {
     return { success: false, error: 'Invalid voice ID' };
   }
-  
+
   await saveToStorage(STORAGE_KEYS.SELECTED_VOICE_ID, voiceId.trim());
   return { success: true };
 }
@@ -685,24 +685,24 @@ async function handleSetVoice(payload) {
  */
 async function handleSetAutoContinue(payload) {
   const { autoContinue } = payload;
-  
+
   // Validate that autoContinue is a boolean
   if (typeof autoContinue !== 'boolean') {
     return { success: false, error: 'Auto-continue must be a boolean' };
   }
-  
+
   // Save to storage
   await saveToStorage(STORAGE_KEYS.AUTO_CONTINUE, autoContinue);
-  
+
   // Clear preload state when auto-continue is disabled
   // This cancels any pending preload requests and clears cached audio
   if (!autoContinue) {
     clearPreloadState();
   }
-  
+
   // Update playback state and broadcast change
   await updatePlaybackState({ autoContinue });
-  
+
   return { success: true };
 }
 
@@ -715,17 +715,39 @@ async function handleSetAutoContinue(payload) {
  */
 async function handleSetTotalParagraphs(payload) {
   const { totalParagraphs } = payload;
-  
+
   // Validate that totalParagraphs is a non-negative number
   if (typeof totalParagraphs !== 'number' || totalParagraphs < 0) {
     return { success: false, error: 'Total paragraphs must be a non-negative number' };
   }
-  
+
   // Update playback state (no need to broadcast for this internal state)
   playbackState.totalParagraphs = totalParagraphs;
   await persistPlaybackState();
 
   return { success: true };
+}
+
+/**
+ * Ask a tab to start reading: its selection, or the page from the top.
+ * The popup sends no tab, so the active tab is used.
+ * @param {number} [tabId]
+ * @returns {Promise<Object>}
+ */
+async function startReadingInTab(tabId) {
+  if (!tabId) {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    tabId = tab?.id;
+  }
+  if (!tabId) {
+    return { success: false, error: 'No active tab found' };
+  }
+  try {
+    const response = await chrome.tabs.sendMessage(tabId, { type: MessageType.START_READING });
+    return response || { success: false, error: 'No response from content script' };
+  } catch (error) {
+    return { success: false, error: 'Content script not loaded on this page' };
+  }
 }
 
 /**
@@ -740,11 +762,11 @@ async function handleShowPlayer(tabId) {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     tabId = tab?.id;
   }
-  
+
   if (!tabId) {
     return { success: false, error: 'No active tab found' };
   }
-  
+
   try {
     await chrome.tabs.sendMessage(tabId, { type: MessageType.SHOW_PLAYER });
     return { success: true };
@@ -762,11 +784,11 @@ async function handleShowPlayer(tabId) {
 async function handleInitialize() {
   // Get the active tab
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  
+
   if (!tab?.id) {
     return { success: false, error: 'No active tab found' };
   }
-  
+
   try {
     const response = await chrome.tabs.sendMessage(tab.id, { type: MessageType.INITIALIZE });
     return response || { success: false, error: 'No response from content script' };
@@ -798,7 +820,7 @@ async function ensureOffscreenDocument() {
   if (await hasOffscreenDocument()) {
     return;
   }
-  
+
   try {
     await chrome.offscreen.createDocument({
       url: OFFSCREEN_DOCUMENT_PATH,
@@ -861,24 +883,24 @@ async function requestAndPlayParagraph(paragraphIndex) {
     currentParagraphIndex: paragraphIndex,
     currentTime: 0
   });
-  
+
   // Request paragraph text from content script
   if (!audioContext.tabId) {
     await handleStop();
     return { success: false, error: 'No active tab' };
   }
-  
+
   try {
     const response = await chrome.tabs.sendMessage(audioContext.tabId, {
       type: MessageType.GET_NEXT_PARAGRAPH,
       paragraphIndex
     });
-    
+
     if (!response?.success || !response?.text) {
       await handleStop();
       return { success: false, error: 'Failed to get paragraph text' };
     }
-    
+
     // Play the paragraph
     return handlePlay({
       tabId: audioContext.tabId,
@@ -902,15 +924,15 @@ async function requestNextParagraph(paragraphIndex) {
     await handleStop();
     return;
   }
-  
+
   const message = {
     type: MessageType.GET_NEXT_PARAGRAPH,
     paragraphIndex
   };
-  
+
   try {
     const response = await chrome.tabs.sendMessage(audioContext.tabId, message);
-    
+
     if (response && response.success && response.text) {
       // Initiate playback of the next paragraph
       await handlePlay({
@@ -937,7 +959,7 @@ async function requestNextParagraph(paragraphIndex) {
  */
 async function handleAudioEnded() {
   const { autoContinue, currentParagraphIndex, totalParagraphs } = playbackState;
-  
+
   // First, clean up the current audio state
   audioContext.audioData = null;
   audioContext.alignmentData = null;
@@ -950,9 +972,9 @@ async function handleAudioEnded() {
     await handleStop();
     return;
   }
-  
+
   const nextIndex = currentParagraphIndex + 1;
-  
+
   // Check if we have preloaded audio for the next paragraph
   if (preloadState.paragraphIndex === nextIndex && preloadState.audioData) {
     // Use cached audio immediately
@@ -994,7 +1016,7 @@ async function playPreloadedAudio(paragraphIndex) {
 
   // Clear preload state
   clearPreloadState();
-  
+
   // Update state
   await updatePlaybackState({
     status: PlaybackStatus.PLAYING,
@@ -1003,7 +1025,7 @@ async function playPreloadedAudio(paragraphIndex) {
     currentWordIndex: 0,
     currentTime: 0
   });
-  
+
   // Play the audio
   await ensureOffscreenDocument();
   await sendToOffscreen({
@@ -1011,7 +1033,7 @@ async function playPreloadedAudio(paragraphIndex) {
     audioBase64: audioContext.audioData,
     speed: playbackState.speed
   });
-  
+
   // Initiate preload for the next paragraph
   await initiatePreload(paragraphIndex);
 }
@@ -1022,7 +1044,7 @@ async function playPreloadedAudio(paragraphIndex) {
  */
 async function handleOffscreenMessage(message) {
   if (message.target !== 'service-worker') return;
-  
+
   switch (message.type) {
     case 'timeUpdate':
       // Update current time and broadcast highlight updates
@@ -1034,12 +1056,12 @@ async function handleOffscreenMessage(message) {
       }
       await broadcastHighlightUpdate(message.currentTime);
       break;
-      
+
     case 'ended':
       // Audio playback completed - check for auto-continue
       await handleAudioEnded();
       break;
-      
+
     case 'error':
       await updatePlaybackState({
         status: PlaybackStatus.ERROR,
@@ -1055,14 +1077,14 @@ async function handleOffscreenMessage(message) {
  */
 async function broadcastHighlightUpdate(currentTime) {
   if (!audioContext.tabId || !audioContext.alignmentData) return;
-  
+
   const message = {
     type: MessageType.HIGHLIGHT_UPDATE,
     currentTime,
     alignment: audioContext.alignmentData,
     paragraphIndex: playbackState.currentParagraphIndex
   };
-  
+
   try {
     await chrome.tabs.sendMessage(audioContext.tabId, message);
   } catch (e) {
@@ -1087,54 +1109,54 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     switch (message.type) {
       case MessageType.PLAY:
         return handlePlay({ ...message.payload, tabId: sender.tab?.id });
-        
+
       case MessageType.PAUSE:
         return handlePause();
-        
+
       case MessageType.STOP:
         return handleStop();
-        
+
       case MessageType.SET_SPEED:
         return handleSetSpeed(message.payload);
-        
+
       case MessageType.JUMP_TO_PARAGRAPH:
         return handleJumpToParagraph({ ...message.payload, tabId: sender.tab?.id });
-        
+
       case MessageType.SKIP_NEXT:
         return handleSkipNext();
-        
+
       case MessageType.SKIP_PREVIOUS:
         return handleSkipPrevious();
-        
+
       case MessageType.GET_STATE:
         return handleGetState();
-        
+
       case MessageType.GET_VOICES:
         return handleGetVoices();
-        
+
       case MessageType.SET_API_KEY:
         return handleSetApiKey(message.payload);
-        
+
       case MessageType.SET_VOICE:
         return handleSetVoice(message.payload);
-        
+
       case MessageType.SET_AUTO_CONTINUE:
         return handleSetAutoContinue(message.payload);
-        
+
       case MessageType.SET_TOTAL_PARAGRAPHS:
         return handleSetTotalParagraphs(message.payload);
-        
+
       case MessageType.SHOW_PLAYER:
         return handleShowPlayer(sender.tab?.id);
-        
+
       case MessageType.INITIALIZE:
         return handleInitialize();
-        
+
       default:
         return { success: false, error: 'Unknown message type' };
     }
   };
-  
+
   handleMessage().then(sendResponse);
   return true; // Keep channel open for async response
 });
