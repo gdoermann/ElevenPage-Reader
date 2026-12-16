@@ -4,17 +4,17 @@
   "version": "1.1.1",
   "description": "Convert web pages to audio using ElevenLabs AI voices with synchronized highlighting",
   "minimum_chrome_version": "116",
-  
+
   "permissions": [
     "storage",
     "activeTab",
     "offscreen"
   ],
-  
+
   "background": {
     "service_worker": "dist/service-worker.js"
   },
-  
+
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
@@ -23,7 +23,32 @@
       "run_at": "document_idle"
     }
   ],
-  
+
+  "commands": {
+    "play-pause": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Play or pause (starts reading the page when stopped)"
+    },
+    "stop": {
+      "suggested_key": { "default": "Alt+Shift+O" },
+      "description": "Stop"
+    },
+    "seek-back": {
+      "suggested_key": { "default": "Alt+Shift+Comma" },
+      "description": "Back 10 seconds"
+    },
+    "seek-forward": {
+      "suggested_key": { "default": "Alt+Shift+Period" },
+      "description": "Forward 10 seconds"
+    },
+    "previous-paragraph": {
+      "description": "Previous paragraph"
+    },
+    "next-paragraph": {
+      "description": "Next paragraph"
+    }
+  },
+
   "action": {
     "default_popup": "src/popup/popup.html",
     "default_icon": {
@@ -32,7 +57,7 @@
       "128": "icons/icon128.png"
     }
   },
-  
+
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",

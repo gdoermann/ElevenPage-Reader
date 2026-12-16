@@ -1197,6 +1197,41 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 /**
+ * Keyboard shortcuts declared under "commands" in manifest.json
+ * @param {string} command
+ * @returns {Promise<void>}
+ */
+async function handleCommand(command) {
+  await stateReady;
+  const { status } = playbackState;
+  const active = status === PlaybackStatus.PLAYING || status === PlaybackStatus.PAUSED;
+
+  switch (command) {
+    case 'play-pause':
+      if (status === PlaybackStatus.PLAYING) await handlePause();
+      else if (status !== PlaybackStatus.LOADING) await handlePlay({});
+      break;
+    case 'stop':
+      await handleStop();
+      break;
+    case 'seek-back':
+      await handleSeek({ delta: -10 });
+      break;
+    case 'seek-forward':
+      await handleSeek({ delta: 10 });
+      break;
+    case 'next-paragraph':
+      if (active) await handleSkipNext();
+      break;
+    case 'previous-paragraph':
+      if (active) await handleSkipPrevious();
+      break;
+  }
+}
+
+chrome.commands.onCommand.addListener(handleCommand);
+
+/**
  * Handle tab close - stop playback if active tab closes
  */
 chrome.tabs.onRemoved.addListener(async (tabId) => {
@@ -1253,6 +1288,7 @@ export {
   handleSkipNext,
   handleSkipPrevious,
   handleSeek,
+  handleCommand,
   handleInitialize,
   requestAndPlayParagraph,
   handleAudioEnded,
