@@ -439,7 +439,7 @@ function getCurrentPlaybackState() {
  * @returns {Promise<Object>}
  */
 async function handlePlay(payload) {
-  const { tabId, text, paragraphIndex = 0 } = payload;
+  const { tabId, text, paragraphIndex = 0, from, selectionText } = payload;
 
   // Check if already playing
   if (playbackState.status === PlaybackStatus.PLAYING) {
@@ -495,7 +495,7 @@ async function handlePlay(payload) {
   }
 
   if (!text || text.trim().length === 0) {
-    return startReadingInTab(tabId);
+    return startReadingInTab(tabId, { from, selectionText });
   }
   const generation = requestedGeneration;
 
@@ -846,7 +846,7 @@ async function handleSetTotalParagraphs(payload) {
  * @param {number} [tabId]
  * @returns {Promise<Object>}
  */
-async function startReadingInTab(tabId) {
+async function startReadingInTab(tabId, { from, selectionText } = {}) {
   if (!tabId) {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     tabId = tab?.id;
@@ -855,7 +855,11 @@ async function startReadingInTab(tabId) {
     return { success: false, error: 'No active tab found' };
   }
   try {
-    const response = await chrome.tabs.sendMessage(tabId, { type: MessageType.START_READING });
+    const payload = Object.fromEntries(Object.entries({ from, selectionText }).filter(([, value]) => value !== undefined));
+    const message = Object.keys(payload).length
+      ? { type: MessageType.START_READING, payload }
+      : { type: MessageType.START_READING };
+    const response = await chrome.tabs.sendMessage(tabId, message);
     return response || { success: false, error: 'No response from content script' };
   } catch (error) {
     return { success: false, error: 'Content script not loaded on this page' };
@@ -1328,6 +1332,48 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true; // Keep channel open for async response
 });
 
+const MENU_READ_SELECTION = 'read-selection';
+const MENU_READ_FROM_HERE = 'read-from-here';
+
+/**
+ * Right-click menu items. Recreated on install and update; Chrome keeps
+ * them across worker restarts.
+ */
+async function registerContextMenus() {
+  // removeAll returns a promise only from Chrome 123; the callback works everywhere
+  await new Promise((resolve) => chrome.contextMenus.removeAll(resolve));
+  chrome.contextMenus.create({ id: MENU_READ_SELECTION, title: 'Read selection aloud', contexts: ['selection'] });
+  chrome.contextMenus.create({ id: MENU_READ_FROM_HERE, title: 'Read aloud from here', contexts: ['page'] });
+}
+
+/**
+ * @param {{menuItemId: string}} info
+ * @param {{id: number}} [tab]
+ * @returns {Promise<Object|undefined>}
+ */
+async function handleContextMenuClick(info, tab) {
+  if (!tab?.id) return undefined;
+  await stateReady;
+  const from = info.menuItemId === MENU_READ_FROM_HERE ? 'contextTarget' : 'selection';
+  // A menu click is a request to read something new, even mid-playback
+  await handleStop();
+  // The content script runs only in the top frame and cannot see a frame's selection
+  if (from === 'selection' && info.frameId) {
+    const error = 'Text selected inside an embedded frame cannot be read';
+    await updatePlaybackState({ status: PlaybackStatus.ERROR, error });
+    return { success: false, error };
+  }
+  const result = await handlePlay({ tabId: tab.id, from, selectionText: info.selectionText });
+  // A menu click has no popup to show a failure, so the player shows it
+  if (!result.success) {
+    await updatePlaybackState({ status: PlaybackStatus.ERROR, error: result.error });
+  }
+  return result;
+}
+
+chrome.runtime.onInstalled.addListener(registerContextMenus);
+chrome.contextMenus.onClicked.addListener(handleContextMenuClick);
+
 /**
  * Keyboard shortcuts declared under "commands" in manifest.json
  * @param {string} command
@@ -1429,6 +1475,8 @@ export {
   handleSkipNext,
   handleSkipPrevious,
   handleSeek,
+  registerContextMenus,
+  handleContextMenuClick,
   handleCommand,
   handleInitialize,
   requestAndPlayParagraph,
