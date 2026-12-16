@@ -13,6 +13,7 @@ import {
   parsePageContent,
   parseRange,
   buildTextIndex,
+  rangeFromIndex,
   splitIntoSentences,
   splitIntoWords,
   getTextContent,
@@ -357,5 +358,88 @@ describe('paragraphIndexAt', () => {
 describe('splitIntoSentences keeps every word', () => {
   it('does not split inside decimals', () => {
     expect(splitIntoSentences('The price is 3.14 today. It went up.')).toEqual(['The price is 3.14 today.', 'It went up.']);
+  });
+});
+
+describe('tables and loose text', () => {
+  const doc = (bodyHtml) => new JSDOM(`<!DOCTYPE html><html><body>${bodyHtml}</body></html>`).window.document;
+  const parse = (bodyHtml) => parsePageContent(doc(bodyHtml)).paragraphs.map(p => p.text);
+
+  const card = (value, label, caption) =>
+    `<div class="tile"><span style="display:block">${value}</span><span style="display:block">${label}</span><span style="display:block">${caption}</span></div>`;
+  const table = `
+    <div><button>Filter</button><button>Sort</button></div>
+    <table>
+      <thead><tr><th>Option</th><th>A router case calls</th></tr></thead>
+      <tbody>
+        <tr><td>A. One workflow per CRM (today)</td><td>The CRM's own Lead Writeback</td></tr>
+        <tr><td>B. One workflow per operation</td><td>The same Lead Writeback for every CRM</td></tr>
+      </tbody>
+    </table>`;
+
+  it('reads metric cards as one paragraph, one sentence per line', () => {
+    const html = `<main><p>Intro.</p><div class="row">${card('2', 'CRMs on the new flow', 'VinSolutions (19) and CDK CRM (11)')}${card('14', 'Other CRMs', 'Still on the old path')}</div><p>After.</p></main>`;
+
+    expect(parse(html)).toEqual([
+      'Intro.',
+      '2. CRMs on the new flow. VinSolutions (19) and CDK CRM (11). 14. Other CRMs. Still on the old path',
+      'After.'
+    ]);
+  });
+
+  it('reads a table row by row with its headers, and not its buttons', () => {
+    expect(parse(`<main><p>Intro.</p>${table}<p>After.</p></main>`)).toEqual([
+      'Intro.',
+      "Option: A. One workflow per CRM (today); A router case calls: The CRM's own Lead Writeback. " +
+        'Option: B. One workflow per operation; A router case calls: The same Lead Writeback for every CRM.',
+      'After.'
+    ]);
+  });
+
+  it('reads a table without headers cell by cell, row by row', () => {
+    const html = '<main><table><tr><td>Red</td><td>Stop</td></tr><tr><td>Green</td><td>Go</td></tr></table></main>';
+
+    expect(parse(html)).toEqual(['Red, Stop. Green, Go.']);
+  });
+
+  it('reads paragraphs inside a table cell only as part of the table', () => {
+    const html = '<main><table><tr><th>Step</th></tr><tr><td><p>Mix the flour.</p></td></tr></table></main>';
+
+    expect(parse(html)).toEqual(['Step: Mix the flour.']);
+  });
+
+  it('reads a layout table as ordinary paragraphs', () => {
+    const html = '<main><table role="presentation"><tr><td><p>First column text.</p></td><td><p>Second column text.</p></td></tr></table></main>';
+
+    expect(parse(html)).toEqual(['First column text.', 'Second column text.']);
+  });
+
+  it('skips short loose labels and text outside the main content', () => {
+    const html = '<nav>Home Inbox Search</nav><div class="sidebar-ish">Pinned items for this team</div><main><p>Body text.</p><span>Auto</span></main>';
+
+    expect(parse(html)).toEqual(['Body text.']);
+  });
+
+  it('highlights table words on the cells they came from', () => {
+    const page = doc(`<main>${table}</main>`);
+    const [paragraph] = parsePageContent(page).paragraphs;
+    const index = paragraph.buildIndex();
+
+    expect(index.text).toBe(paragraph.text);
+    const label = index.text.indexOf('Option');
+    expect(rangeFromIndex(index, label, label + 6).toString()).toBe('Option');
+    const cell = index.text.indexOf('One workflow per CRM');
+    expect(rangeFromIndex(index, cell, cell + 20).toString()).toBe('One workflow per CRM');
+  });
+
+  it('reads the whole table when a selection touches it', () => {
+    const page = doc(`<main><p>Before.</p>${table}</main>`);
+    const range = page.createRange();
+    range.setStart(page.querySelector('p').firstChild, 0);
+    range.setEnd(page.querySelector('tbody td').firstChild, 2);
+
+    const texts = parseRange(page, range).paragraphs.map(p => p.text);
+    expect(texts[0]).toBe('Before.');
+    expect(texts[1]).toMatch(/^Option: A\. One workflow/);
   });
 });

@@ -240,8 +240,9 @@ class HighlightManager {
       !this.textIndex ||
       this.textIndex.positions.some(p => !p.node.isConnected);
     if (stale) {
-      const range = paragraph.range || rangeForElement(paragraph.element);
-      this.textIndex = buildTextIndex(range);
+      this.textIndex = paragraph.buildIndex
+        ? paragraph.buildIndex()
+        : buildTextIndex(paragraph.range || rangeForElement(paragraph.element));
       this.textIndexParagraph = paragraphIndex;
     }
     if (paragraph.text !== undefined && this.textIndex.text !== paragraph.text) {

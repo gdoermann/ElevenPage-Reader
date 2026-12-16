@@ -54,6 +54,19 @@ describe('HighlightManager', () => {
     expect(document.body.innerHTML).toBe(before);
   });
 
+  it('highlights a table word on its header or cell', () => {
+    const { highlightManager, parsedContent } = setup(
+      '<table><thead><tr><th>Plan</th><th>Cost</th></tr></thead><tbody><tr><td>Basic tier</td><td>Low</td></tr></tbody></table>'
+    );
+    expect(parsedContent.paragraphs[0].text).toBe('Plan: Basic tier; Cost: Low.');
+
+    highlightManager.highlightWord(0, 0, 0);
+    expect(highlighted(WORD_HIGHLIGHT_NAME)).toEqual(['Plan']);
+
+    highlightManager.highlightWord(0, 0, 2);
+    expect(highlighted(WORD_HIGHLIGHT_NAME)).toEqual(['tier']);
+  });
+
   it('keeps exactly one word and one sentence highlighted', () => {
     const { highlightManager } = setup('<p>One two. Three four.</p>');
 
