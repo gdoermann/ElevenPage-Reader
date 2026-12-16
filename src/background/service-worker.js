@@ -137,24 +137,49 @@ async function initiatePreload(currentParagraphIndex) {
   }
 }
 
-const audioCache = createAudioCache();
+let audioCache = createAudioCache();
+
+// Longest a cache lookup may delay playback; a slow or stuck database counts as a miss
+const CACHE_READ_TIMEOUT_MS = 300;
+
+/**
+ * Incognito text must not reach the persistent cache. A tab that cannot be
+ * read (closed) is treated as incognito.
+ * @param {number} tabId
+ * @returns {Promise<boolean>}
+ */
+async function canPersistAudioFor(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    return !tab.incognito;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Speech for a paragraph, from the audio cache when this text was already
- * generated with the same voice and model.
+ * generated with the same voice and model. Storing a new clip runs in the
+ * background so playback never waits on the database.
  * @param {string} apiKey
  * @param {string} text
  * @param {string} voiceId
- * @param {{signal?: AbortSignal}} [options]
+ * @param {{signal?: AbortSignal, tabId?: number}} [options]
  * @returns {Promise<{audioBase64: string, alignment: Object}>}
  */
-async function speak(apiKey, text, voiceId, { signal } = {}) {
+async function speak(apiKey, text, voiceId, { signal, tabId } = {}) {
+  const cache = (await canPersistAudioFor(tabId)) ? audioCache : null;
   const key = audioCacheKey({ text, voiceId, modelId: DEFAULT_MODEL_ID });
-  const cached = await audioCache.get(key);
-  if (cached) return cached;
+  if (cache) {
+    const cached = await Promise.race([
+      cache.get(key),
+      new Promise((resolve) => setTimeout(resolve, CACHE_READ_TIMEOUT_MS))
+    ]);
+    if (cached) return cached;
+  }
 
   const response = await textToSpeech(apiKey, text, voiceId, { signal });
-  await audioCache.put(key, response);
+  cache?.put(key, response);
   return response;
 }
 
@@ -173,7 +198,8 @@ async function preloadAudio(text, paragraphIndex) {
 
   try {
     const response = await speak(apiKey, text, voiceId, {
-      signal: preloadState.abortController?.signal
+      signal: preloadState.abortController?.signal,
+      tabId: audioContext.tabId
     });
 
     // Store in preload cache (only if still relevant)
@@ -466,7 +492,7 @@ async function handlePlay(payload) {
 
   try {
     // Request TTS from ElevenLabs API
-    const response = await speak(apiKey, text, voiceId, { signal });
+    const response = await speak(apiKey, text, voiceId, { signal, tabId: audioContext.tabId });
 
     // A newer play or stop request took over while audio was generating
     if (generation !== playbackGeneration) {
@@ -1255,6 +1281,7 @@ const stateReady = restoreState();
 // Export for testing
 const getPreloadState = () => ({ ...preloadState });
 const setAudioContextTabId = (tabId) => { audioContext.tabId = tabId; };
+const setAudioCache = (cache) => { audioCache = cache ?? createAudioCache(); };
 
 export {
   MessageType,
@@ -1286,5 +1313,6 @@ export {
   preloadAudio,
   playPreloadedAudio,
   getPreloadState,
-  setAudioContextTabId
+  setAudioContextTabId,
+  setAudioCache
 };

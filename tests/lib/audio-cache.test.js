@@ -67,4 +67,23 @@ describe('audio cache', () => {
     await expect(cache.put(key, clip('x'))).resolves.toBeUndefined();
     await expect(cache.get(key)).resolves.toBeUndefined();
   });
+
+  it('opens again after a failed open', async () => {
+    const real = new IDBFactory();
+    let opens = 0;
+    const flaky = {
+      open: (...args) => {
+        opens += 1;
+        if (opens === 1) throw new Error('transient');
+        return real.open(...args);
+      }
+    };
+    const cache = createAudioCache({ indexedDB: flaky });
+    const key = audioCacheKey({ text: 'Retry', voiceId: 'v', modelId: 'm' });
+
+    expect(await cache.get(key)).toBeUndefined();
+    await cache.put(key, clip('Retry'));
+
+    expect(await cache.get(key)).toEqual(clip('Retry'));
+  });
 });

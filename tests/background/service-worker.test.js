@@ -67,6 +67,7 @@ const chromeMock = {
   },
   tabs: {
     query: vi.fn().mockResolvedValue([{ id: 1 }, { id: 2 }]),
+    get: vi.fn(async (id) => ({ id, incognito: false })),
     sendMessage: vi.fn((tabId, message) => {
       broadcastedMessages.push({ target: `tab-${tabId}`, ...message });
       tabMessages.push({ tabId, message });
@@ -2520,6 +2521,31 @@ describe('audio cache in playback', () => {
     expect(first.success).toBe(true);
     expect(second.success).toBe(true);
     expect(ttsRequests.filter((t) => t === 'Cached paragraph one.')).toHaveLength(1);
+  });
+
+  it('does not store or reuse audio for incognito tabs', async () => {
+    chromeMock.tabs.get.mockImplementation(async (id) => ({ id, incognito: id === 8 }));
+    await serviceWorkerModule.handlePlay({ tabId: 8, text: 'Private paragraph.', paragraphIndex: 0 });
+    await serviceWorkerModule.handleStop();
+    await serviceWorkerModule.handlePlay({ tabId: 8, text: 'Private paragraph.', paragraphIndex: 0 });
+    chromeMock.tabs.get.mockImplementation(async (id) => ({ id, incognito: false }));
+    await serviceWorkerModule.handleStop();
+    await serviceWorkerModule.handlePlay({ tabId: 3, text: 'Private paragraph.', paragraphIndex: 0 });
+
+    expect(ttsRequests.filter((t) => t === 'Private paragraph.')).toHaveLength(3);
+  });
+
+  it('plays when the cache never answers', async () => {
+    const never = new Promise(() => {});
+    serviceWorkerModule.setAudioCache({ get: () => never, put: () => never });
+    try {
+      const result = await serviceWorkerModule.handlePlay({ tabId: 3, text: 'Stuck cache text.', paragraphIndex: 0 });
+
+      expect(result.success).toBe(true);
+      expect(ttsRequests).toContain('Stuck cache text.');
+    } finally {
+      serviceWorkerModule.setAudioCache(undefined);
+    }
   });
 
   it('requests again for a different voice', async () => {
