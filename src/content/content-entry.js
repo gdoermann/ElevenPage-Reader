@@ -1,14 +1,15 @@
 // ElevenPage Reader - Content Script Entry Point
 // This file is bundled by esbuild into dist/content.js
 
-import {
-  parsePageContent,
-  restoreAllContent
-} from './text-parser.js';
+import { parsePageContent, parseRange } from './text-parser.js';
 
 import { HighlightManager } from './highlight-manager.js';
 import { injectButtons, removeButtons } from './paragraph-buttons.js';
 import { FloatingPlayer, MessageType, PlaybackStatus } from './floating-player.js';
+import { watchPageChanges, sameParagraphs } from './page-watcher.js';
+import { setupSelectionButton, removeSelectionButton } from './selection-button.js';
+
+const PAGE_SETTLE_MS = 500;
 
 // ============================================================================
 // CONTENT SCRIPT STATE AND MAIN LOGIC
@@ -19,7 +20,11 @@ let contentState = {
   parsedContent: null,
   highlightManager: null,
   floatingPlayer: null,
-  currentPlaybackState: { status: PlaybackStatus.IDLE, speed: 1.0 }
+  currentPlaybackState: { status: PlaybackStatus.IDLE, speed: 1.0 },
+  stopWatching: null,
+  // While a selection plays, the page's paragraphs wait here
+  pageContent: null,
+  selectionStarted: false
 };
 
 /**
@@ -62,19 +67,19 @@ async function waitForContent(maxAttempts = 5, initialDelay = 500) {
       console.log(`ElevenPage Reader: Found content on attempt ${attempt}`);
       return parsed;
     }
-    
+
     if (attempt < maxAttempts) {
       const delay = initialDelay * attempt;
       console.log(`ElevenPage Reader: No content found, retrying in ${delay}ms (attempt ${attempt}/${maxAttempts})`);
       await new Promise(resolve => setTimeout(resolve, delay));
     }
   }
-  
+
   // Final fallback: wait for DOM mutations that might indicate content loading
   return new Promise((resolve) => {
     console.log('ElevenPage Reader: Using MutationObserver to wait for content...');
     let resolved = false;
-    
+
     const observer = new MutationObserver(() => {
       if (resolved) return;
       const parsed = parsePageContent(document);
@@ -85,9 +90,9 @@ async function waitForContent(maxAttempts = 5, initialDelay = 500) {
         resolve(parsed);
       }
     });
-    
+
     observer.observe(document.body, { childList: true, subtree: true });
-    
+
     // Timeout after 10 seconds
     setTimeout(() => {
       if (!resolved) {
@@ -113,29 +118,28 @@ async function initialize() {
       return;
     }
     console.log(`ElevenPage Reader: Found ${contentState.parsedContent.paragraphs.length} paragraphs`);
-    
+
     // Send total paragraphs count to service worker for auto-continue boundary checking
     const totalParagraphs = contentState.parsedContent.paragraphs.length;
-    await sendMessage({ 
-      type: MessageType.SET_TOTAL_PARAGRAPHS, 
-      payload: { totalParagraphs } 
+    await sendMessage({
+      type: MessageType.SET_TOTAL_PARAGRAPHS,
+      payload: { totalParagraphs }
     });
-    
-    // Paragraphs are wrapped in word spans lazily by the HighlightManager,
-    // one at a time as they play — the rest of the page DOM stays untouched
+
     contentState.highlightManager = new HighlightManager();
     contentState.highlightManager.setParsedContent(contentState.parsedContent);
     injectButtons(contentState.parsedContent.paragraphs);
     contentState.floatingPlayer = new FloatingPlayer();
     contentState.floatingPlayer.show();
-    
+
     const response = await sendMessage({ type: MessageType.GET_STATE });
     if (response && response.success && response.state) {
       contentState.currentPlaybackState = response.state;
       contentState.floatingPlayer.updatePlaybackState(response.state);
       if (response.state.speed) contentState.floatingPlayer.updateSpeed(response.state.speed);
     }
-    
+
+    contentState.stopWatching = watchPageChanges(document, refreshParagraphs, PAGE_SETTLE_MS);
     contentState.initialized = true;
     console.log('ElevenPage Reader: Content script initialized successfully');
   } catch (error) {
@@ -144,33 +148,105 @@ async function initialize() {
 }
 
 /**
+ * Re-reads paragraphs after the page re-renders or navigates in place.
+ * Skipped during playback so paragraph indices stay stable while reading.
+ */
+function refreshParagraphs() {
+  if (contentState.pageContent) return;
+  if (contentState.currentPlaybackState.status !== PlaybackStatus.IDLE) return;
+  const parsed = parsePageContent(document);
+  if (sameParagraphs(parsed, contentState.parsedContent)) return;
+
+  contentState.parsedContent = parsed;
+  contentState.highlightManager.setParsedContent(parsed);
+  removeButtons();
+  injectButtons(parsed.paragraphs);
+  sendMessage({
+    type: MessageType.SET_TOTAL_PARAGRAPHS,
+    payload: { totalParagraphs: parsed.paragraphs.length }
+  });
+}
+
+/**
+ * Plays only the selected text. Its paragraphs replace the page's until
+ * playback returns to idle, so auto-continue stops at the selection's end.
+ * @param {Range} range
+ */
+async function playRange(range) {
+  const selection = parseRange(document, range);
+  if (selection.paragraphs.length === 0) return;
+
+  if (!contentState.highlightManager) {
+    contentState.highlightManager = new HighlightManager();
+  }
+  if (!contentState.floatingPlayer) {
+    contentState.floatingPlayer = new FloatingPlayer();
+  }
+  contentState.floatingPlayer.show();
+
+  if (!contentState.pageContent) {
+    contentState.pageContent = contentState.parsedContent || { paragraphs: [] };
+  }
+  contentState.selectionStarted = false;
+  contentState.parsedContent = selection;
+  contentState.highlightManager.setParsedContent(selection);
+  removeButtons();
+
+  await sendMessage({
+    type: MessageType.SET_TOTAL_PARAGRAPHS,
+    payload: { totalParagraphs: selection.paragraphs.length }
+  });
+  await sendMessage({
+    type: MessageType.JUMP_TO_PARAGRAPH,
+    payload: { paragraphIndex: 0, text: selection.paragraphs[0].text }
+  });
+}
+
+function restorePageContent() {
+  const page = contentState.pageContent;
+  contentState.pageContent = null;
+  contentState.selectionStarted = false;
+  contentState.parsedContent = page;
+  contentState.highlightManager.setParsedContent(page);
+  injectButtons(page.paragraphs);
+  sendMessage({
+    type: MessageType.SET_TOTAL_PARAGRAPHS,
+    payload: { totalParagraphs: page.paragraphs.length }
+  });
+}
+
+/**
  * Clean up all content script resources
  * Called on page navigation or unload
  */
 function cleanup() {
   console.log('ElevenPage Reader: Cleaning up content script');
-  
+
   // Clear all highlights
   if (contentState.highlightManager) {
     contentState.highlightManager.clearHighlights();
     contentState.highlightManager = null;
   }
-  
+
+  if (contentState.stopWatching) {
+    contentState.stopWatching();
+    contentState.stopWatching = null;
+  }
+
   // Remove paragraph buttons
   removeButtons();
-  
+  removeSelectionButton();
+
   // Destroy floating player
   if (contentState.floatingPlayer) {
     contentState.floatingPlayer.destroy();
     contentState.floatingPlayer = null;
   }
-  
-  // Restore original page content
-  if (contentState.parsedContent) {
-    restoreAllContent(contentState.parsedContent);
-    contentState.parsedContent = null;
-  }
-  
+
+  contentState.parsedContent = null;
+  contentState.pageContent = null;
+  contentState.selectionStarted = false;
+
   // Reset state
   contentState.initialized = false;
   contentState.currentPlaybackState = { status: PlaybackStatus.IDLE, speed: 1.0 };
@@ -192,38 +268,38 @@ function handleHighlightUpdate(message) {
  */
 function handleGetNextParagraph(message) {
   const { paragraphIndex } = message;
-  
+
   // Validate that we have parsed content
   if (!contentState.parsedContent || !contentState.parsedContent.paragraphs) {
     return { success: false, error: 'No parsed content available' };
   }
-  
+
   const paragraphs = contentState.parsedContent.paragraphs;
-  
+
   // Validate paragraph index
   if (typeof paragraphIndex !== 'number' || paragraphIndex < 0 || paragraphIndex >= paragraphs.length) {
     return { success: false, error: 'Invalid paragraph index' };
   }
-  
+
   const paragraph = paragraphs[paragraphIndex];
-  
+
   // Extract text from paragraph sentences
   const text = paragraph.sentences.map(s => s.text).join(' ');
-  
+
   if (!text || text.trim().length === 0) {
     return { success: false, error: 'Paragraph has no text content' };
   }
-  
+
   return { success: true, text, paragraphIndex };
 }
 
 function handlePlaybackStateChange(message) {
   const { state: playbackState } = message;
   if (!playbackState) return;
-  
+
   // Update local state
   contentState.currentPlaybackState = playbackState;
-  
+
   // Update floating player UI on state change
   if (contentState.floatingPlayer) {
     contentState.floatingPlayer.updatePlaybackState(playbackState);
@@ -231,12 +307,22 @@ function handlePlaybackStateChange(message) {
       contentState.floatingPlayer.updateSpeed(playbackState.speed);
     }
   }
-  
+
   // Clear highlights when playback stops
   if (playbackState.status === PlaybackStatus.IDLE && contentState.highlightManager) {
     contentState.highlightManager.clearHighlights();
   }
-  
+
+  // Jumping to a selection stops playback first, so the idle that comes
+  // before the selection starts must not end it
+  if (contentState.pageContent) {
+    if (playbackState.status !== PlaybackStatus.IDLE) {
+      contentState.selectionStarted = true;
+    } else if (contentState.selectionStarted) {
+      restorePageContent();
+    }
+  }
+
   console.log('ElevenPage Reader: State synchronized -', playbackState.status);
 }
 
@@ -303,7 +389,7 @@ function setupUnloadListener() {
     }
     cleanup();
   });
-  
+
   // Handle page hide (for bfcache scenarios)
   window.addEventListener('pagehide', (event) => {
     if (contentState.currentPlaybackState.status !== PlaybackStatus.IDLE) {
@@ -330,6 +416,7 @@ async function conditionalInitialize() {
 
 // Initialize
 setupMessageListener();
+setupSelectionButton(playRange);
 setupVisibilityListener();
 setupUnloadListener();
 
