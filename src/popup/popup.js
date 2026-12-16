@@ -52,7 +52,8 @@ class PopupController {
       statusText: document.querySelector('.status-text'),
       autoStartCheckbox: document.getElementById('auto-start-checkbox'),
       autoContinueCheckbox: document.getElementById('auto-continue-checkbox'),
-      showPlayerBtn: document.getElementById('show-player-btn')
+      showPlayerBtn: document.getElementById('show-player-btn'),
+      shortcutsBtn: document.getElementById('shortcuts-btn')
     };
   }
 
@@ -89,6 +90,7 @@ class PopupController {
 
     // Show player button
     this.elements.showPlayerBtn.addEventListener('click', () => this.showPlayer());
+    this.elements.shortcutsBtn.addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
   }
 
   /**

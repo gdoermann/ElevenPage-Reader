@@ -59,6 +59,9 @@ const chromeMock = {
     onMessage: {
       addListener: vi.fn()
     },
+    onInstalled: {
+      addListener: vi.fn()
+    },
     sendMessage: vi.fn((message) => {
       broadcastedMessages.push({ target: 'popup', ...message });
       return Promise.resolve();
@@ -93,6 +96,18 @@ const chromeMock = {
   },
   offscreen: {
     createDocument: vi.fn().mockResolvedValue(undefined)
+  },
+  contextMenus: {
+    removeAll: vi.fn((callback) => { setTimeout(callback, 5); }),
+    create: vi.fn(),
+    onClicked: {
+      addListener: vi.fn()
+    }
+  },
+  commands: {
+    onCommand: {
+      addListener: vi.fn()
+    }
   }
 };
 
@@ -102,6 +117,10 @@ globalThis.chrome = chromeMock;
 
 // Import service worker module after setting up mock
 const serviceWorkerModule = await import('../../src/background/service-worker.js');
+// Captured before any test clears mock call history
+const registeredCommandListener = chromeMock.commands.onCommand.addListener.mock.calls[0]?.[0];
+const registeredInstallListener = chromeMock.runtime.onInstalled.addListener.mock.calls[0]?.[0];
+const registeredMenuListener = chromeMock.contextMenus.onClicked.addListener.mock.calls[0]?.[0];
 
 describe('Service Worker Module - Property Tests', () => {
   beforeEach(() => {
@@ -2612,6 +2631,189 @@ describe('audio cache in playback', () => {
       expect(serviceWorkerModule.getPreloadState().audioData).toBe('NEW');
     });
 
+    it('Stop during the loading broadcast does not continue to the next paragraph', async () => {
+      const hit = deferred();
+      serviceWorkerModule.setAudioCache({ get: () => hit.promise, put: vi.fn() });
+      serviceWorkerModule.setAudioContextTabId(3);
+      const preload = serviceWorkerModule.initiatePreload(0);
+      await tick();
+      const broadcast = deferred();
+      chromeMock.tabs.query.mockImplementationOnce(() => broadcast.promise);
+
+      const ended = serviceWorkerModule.handleAudioEnded();
+      await tick();
+      await serviceWorkerModule.handleStop();
+      tabMessages = [];
+      broadcast.resolve([]);
+      hit.resolve(clipFor('LATE'));
+      await Promise.allSettled([preload, ended]);
+
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+      expect(tabMessages.filter((m) => m.message.type === 'getNextParagraph')).toEqual([]);
+    });
+
+    it('turning auto-continue off while the next paragraph loads does not fetch it on demand', async () => {
+      const hit = deferred();
+      serviceWorkerModule.setAudioCache({ get: () => hit.promise, put: vi.fn() });
+      serviceWorkerModule.setAudioContextTabId(3);
+      const preload = serviceWorkerModule.initiatePreload(0);
+      await tick();
+
+      const ended = serviceWorkerModule.handleAudioEnded();
+      await tick();
+      tabMessages = [];
+      await serviceWorkerModule.handleSetAutoContinue({ autoContinue: false });
+      hit.resolve(clipFor('LATE'));
+      await Promise.allSettled([preload, ended]);
+
+      expect(tabMessages.filter((m) => m.message.type === 'getNextParagraph')).toEqual([]);
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+    });
+
+    it('a paragraph reply that arrives after Stop does not start playback', async () => {
+      const reply = deferred();
+      chromeMock.tabs.sendMessage.mockImplementation((tabId, message) => {
+        tabMessages.push({ tabId, message });
+        if (message.type === 'getNextParagraph') return reply.promise;
+        return Promise.resolve();
+      });
+      serviceWorkerModule.setAudioContextTabId(3);
+
+      const next = serviceWorkerModule.requestNextParagraph(1);
+      await tick();
+      await serviceWorkerModule.handleStop();
+      ttsRequests.length = 0;
+      reply.resolve({ success: true, text: 'Too late paragraph.', paragraphIndex: 1 });
+      await next;
+
+      expect(ttsRequests).toEqual([]);
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+    });
+
+    it('Previous pressed while auto-continue waits for its paragraph wins', async () => {
+      const replies = { 0: deferred(), 1: deferred() };
+      chromeMock.tabs.sendMessage.mockImplementation((tabId, message) => {
+        if (message.type === 'getNextParagraph') return replies[message.paragraphIndex].promise;
+        return Promise.resolve();
+      });
+      serviceWorkerModule.setAudioContextTabId(3);
+
+      const ended = serviceWorkerModule.handleAudioEnded();
+      await tick();
+      const previous = serviceWorkerModule.requestAndPlayParagraph(0);
+      await tick();
+      ttsRequests.length = 0;
+      replies[1].resolve({ success: true, text: 'Auto continued paragraph.', paragraphIndex: 1 });
+      await tick();
+      replies[0].resolve({ success: true, text: 'Previous paragraph.', paragraphIndex: 0 });
+      await Promise.all([ended, previous]);
+
+      // The only later request is the normal preload of the paragraph after it
+      expect(ttsRequests[0]).toBe('Previous paragraph.');
+      expect(serviceWorkerModule.getPlaybackState()).toMatchObject({ status: 'playing', currentParagraphIndex: 0 });
+    });
+
+    it('Stop during the on-demand loading broadcast does not fetch the next paragraph', async () => {
+      serviceWorkerModule.setAudioContextTabId(3);
+      const broadcast = deferred();
+      chromeMock.tabs.query.mockImplementationOnce(() => broadcast.promise);
+
+      const ended = serviceWorkerModule.handleAudioEnded();
+      await tick();
+      await serviceWorkerModule.handleStop();
+      tabMessages = [];
+      broadcast.resolve([{ id: 3 }]);
+      await ended;
+
+      expect(tabMessages.filter((m) => m.message.type === 'getNextParagraph')).toEqual([]);
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+      // The delayed broadcast carries the state at delivery, not the stale loading state
+      const states = tabMessages.filter((m) => m.message.type === 'playbackStateChange');
+      expect(states.at(-1).message.state.status).toBe('idle');
+    });
+
+    it('a Play with no text that cannot start leaves a pending load to finish', async () => {
+      await serviceWorkerModule.updatePlaybackState({ status: 'idle' });
+      const tts = deferred();
+      const fetchImpl = globalThis.fetch;
+      globalThis.fetch = vi.fn(async (...args) => { await tts.promise; return fetchImpl(...args); });
+      chromeMock.tabs.sendMessage.mockImplementation(async (tabId, message) => {
+        if (message.type === 'startReading') return { success: false, error: 'No readable text on this page' };
+        return undefined;
+      });
+
+      const first = serviceWorkerModule.handlePlay({ tabId: 3, text: 'First load.', paragraphIndex: 0 });
+      await tick();
+      await serviceWorkerModule.handlePlay({ tabId: 4 });
+      tts.resolve();
+      await first;
+
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('playing');
+    });
+
+    it('a failure while starting preloaded audio ends in an error state', async () => {
+      const hit = deferred();
+      serviceWorkerModule.setAudioCache({ get: () => hit.promise, put: vi.fn() });
+      serviceWorkerModule.setAudioContextTabId(3);
+      const preload = serviceWorkerModule.initiatePreload(0);
+      await tick();
+
+      const ended = serviceWorkerModule.handleAudioEnded();
+      await tick();
+      chromeMock.runtime.getContexts.mockRejectedValueOnce(new Error('context lookup failed'));
+      hit.resolve(clipFor('NEXT'));
+      await preload;
+
+      await expect(ended).resolves.toBeUndefined();
+      expect(serviceWorkerModule.getPlaybackState()).toMatchObject({ status: 'error', error: 'context lookup failed' });
+    });
+
+    it('of two overlapping paragraph jumps, the later one plays', async () => {
+      await serviceWorkerModule.updatePlaybackState({ status: 'idle' });
+      // Hold every settings read so both jumps are reading settings at once
+      const held = [];
+      const get = chromeMock.storage.local.get.getMockImplementation();
+      chromeMock.storage.local.get.mockImplementation((keys, callback) => {
+        held.push({ release: () => get(keys, callback) });
+      });
+      const releaseUntil = async (count) => {
+        while (held.length < count) await tick();
+      };
+
+      const older = serviceWorkerModule.handleJumpToParagraph({ tabId: 3, text: 'Older jump.', paragraphIndex: 1 });
+      const newer = serviceWorkerModule.handleJumpToParagraph({ tabId: 3, text: 'Newer jump.', paragraphIndex: 2 });
+      await releaseUntil(2);
+      // The older jump finishes reading its settings first
+      held[0].release();
+      await releaseUntil(3);
+      held[2].release();
+      await tick();
+      chromeMock.storage.local.get.mockImplementation(get);
+      held[1].release();
+      await Promise.all([older, newer]);
+
+      expect(serviceWorkerModule.getPlaybackState()).toMatchObject({ status: 'playing', currentParagraphIndex: 2 });
+    });
+
+    it('Stop while Play reads its settings does not start playback', async () => {
+      await serviceWorkerModule.updatePlaybackState({ status: 'idle' });
+      const settings = deferred();
+      const get = chromeMock.storage.local.get.getMockImplementation();
+      chromeMock.storage.local.get.mockImplementationOnce((keys, callback) => {
+        settings.promise.then(() => get(keys, callback));
+      });
+
+      const play = serviceWorkerModule.handlePlay({ tabId: 3, text: 'Cancelled before it began.', paragraphIndex: 0 });
+      await tick();
+      await serviceWorkerModule.handleStop();
+      ttsRequests.length = 0;
+      settings.resolve();
+      await play;
+
+      expect(ttsRequests).toEqual([]);
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+    });
+
     it('Stop while waiting on the next paragraph does not start playing again', async () => {
       const hit = deferred();
       serviceWorkerModule.setAudioCache({ get: () => hit.promise, put: vi.fn() });
@@ -2652,5 +2854,198 @@ describe('audio cache in playback', () => {
     await serviceWorkerModule.handlePlay({ tabId: 3, text: 'Voice specific text.', paragraphIndex: 0 });
 
     expect(ttsRequests.filter((t) => t === 'Voice specific text.')).toHaveLength(2);
+  });
+});
+
+describe('keyboard commands', () => {
+  const realFetch = globalThis.fetch;
+  const spoken = [];
+
+  beforeEach(() => {
+    spoken.length = 0;
+    globalThis.fetch = vi.fn(async (url, init) => {
+      spoken.push(JSON.parse(init.body).text);
+      return {
+        ok: true,
+        text: async () => JSON.stringify({
+          audio_base64: 'QUJD',
+          alignment: { characters: ['a'], character_start_times_seconds: [0], character_end_times_seconds: [0.1] }
+        })
+      };
+    });
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  async function stateWith(status) {
+    await serviceWorkerModule.handleStop();
+    mockStorage.set('apiKey', 'test-key');
+    mockStorage.set('selectedVoiceId', 'voice-1');
+    await serviceWorkerModule.updatePlaybackState({ status, currentTime: 15, currentParagraphIndex: 1, totalParagraphs: 3 });
+    tabMessages = [];
+    broadcastedMessages = [];
+  }
+
+  it('listens for commands', () => {
+    expect(registeredCommandListener).toBe(serviceWorkerModule.handleCommand);
+  });
+
+  it('play-pause starts reading the active tab when idle', async () => {
+    await stateWith('idle');
+    chromeMock.tabs.query.mockResolvedValueOnce([{ id: 9 }]);
+
+    await serviceWorkerModule.handleCommand('play-pause');
+
+    expect(tabMessages).toContainEqual({ tabId: 9, message: { type: 'startReading' } });
+  });
+
+  it('play-pause reads the tab the shortcut was pressed in, even if focus moved', async () => {
+    await stateWith('idle');
+    chromeMock.tabs.query.mockResolvedValue([{ id: 9 }]);
+
+    await serviceWorkerModule.handleCommand('play-pause', { id: 4 });
+    chromeMock.tabs.query.mockResolvedValue([{ id: 1 }, { id: 2 }]);
+
+    const starts = tabMessages.filter((m) => m.message.type === 'startReading');
+    expect(starts).toEqual([{ tabId: 4, message: { type: 'startReading' } }]);
+  });
+
+  it('play-pause shows why reading could not start', async () => {
+    await stateWith('idle');
+    mockStorage.delete('apiKey');
+
+    await serviceWorkerModule.handleCommand('play-pause', { id: 4 });
+
+    const state = serviceWorkerModule.getPlaybackState();
+    expect(state.status).toBe('error');
+    expect(state.error).toBeTruthy();
+  });
+
+  it('play-pause pauses while playing', async () => {
+    await stateWith('playing');
+
+    await serviceWorkerModule.handleCommand('play-pause');
+
+    expect(serviceWorkerModule.getPlaybackState().status).toBe('paused');
+  });
+
+  it('stop stops playback', async () => {
+    await stateWith('paused');
+
+    await serviceWorkerModule.handleCommand('stop');
+
+    expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+  });
+
+  it('next and previous move between paragraphs', async () => {
+    serviceWorkerModule.setAudioContextTabId(4);
+    await stateWith('playing');
+    await serviceWorkerModule.handleCommand('next-paragraph');
+    expect(tabMessages).toContainEqual({ tabId: 4, message: expect.objectContaining({ type: 'getNextParagraph', paragraphIndex: 2 }) });
+
+    serviceWorkerModule.setAudioContextTabId(4);
+    await stateWith('playing');
+    await serviceWorkerModule.updatePlaybackState({ currentTime: 1 });
+    await serviceWorkerModule.handleCommand('previous-paragraph');
+    expect(tabMessages).toContainEqual({ tabId: 4, message: expect.objectContaining({ type: 'getNextParagraph', paragraphIndex: 0 }) });
+    expect(spoken).toEqual(['Paragraph 2 text', 'Paragraph 0 text']);
+    expect(serviceWorkerModule.getPlaybackState().status).toBe('playing');
+  });
+
+  it('next and previous do nothing when idle', async () => {
+    await stateWith('idle');
+
+    await serviceWorkerModule.handleCommand('next-paragraph');
+
+    expect(tabMessages).toEqual([]);
+  });
+
+  it('seek-back and seek-forward move 10 seconds', async () => {
+    await stateWith('playing');
+
+    await serviceWorkerModule.handleCommand('seek-back');
+    expect(serviceWorkerModule.getPlaybackState().currentTime).toBe(5);
+
+    await serviceWorkerModule.handleCommand('seek-forward');
+    expect(serviceWorkerModule.getPlaybackState().currentTime).toBe(15);
+  });
+
+  it('ignores unknown commands', async () => {
+    await stateWith('playing');
+
+    await expect(serviceWorkerModule.handleCommand('nope')).resolves.toBeUndefined();
+    expect(serviceWorkerModule.getPlaybackState().status).toBe('playing');
+  });
+});
+
+describe('right-click menu', () => {
+  beforeEach(async () => {
+    await serviceWorkerModule.handleStop();
+    mockStorage.set('apiKey', 'test-key');
+    mockStorage.set('selectedVoiceId', 'voice-1');
+    tabMessages = [];
+  });
+
+  it('creates both menu items on install, after the old ones are gone', async () => {
+    expect(registeredInstallListener).toBe(serviceWorkerModule.registerContextMenus);
+    chromeMock.contextMenus.create.mockClear();
+    let removed = false;
+    chromeMock.contextMenus.removeAll.mockImplementationOnce((callback) => {
+      setTimeout(() => { removed = true; callback(); }, 5);
+    });
+    chromeMock.contextMenus.create.mockImplementation(() => {
+      expect(removed).toBe(true);
+    });
+
+    await serviceWorkerModule.registerContextMenus();
+
+    expect(chromeMock.contextMenus.create).toHaveBeenCalledTimes(2);
+    expect(chromeMock.contextMenus.create).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'read-selection', contexts: ['selection'] })
+    );
+    expect(chromeMock.contextMenus.create).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'read-from-here', contexts: ['page'] })
+    );
+  });
+
+  it('reads the selection in the clicked tab', async () => {
+    expect(registeredMenuListener).toBe(serviceWorkerModule.handleContextMenuClick);
+
+    await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-selection', frameId: 0, selectionText: 'Chosen words' }, { id: 5 });
+
+    expect(tabMessages).toContainEqual({ tabId: 5, message: { type: 'startReading', payload: { from: 'selection', selectionText: 'Chosen words' } } });
+  });
+
+  it('does not read a selection made inside an embedded frame', async () => {
+    chromeMock.runtime.getContexts.mockResolvedValueOnce([{}]);
+    await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-selection', frameId: 7, selectionText: 'Frame text' }, { id: 5 });
+
+    expect(tabMessages.filter((m) => m.message.type === 'startReading')).toEqual([]);
+    expect(serviceWorkerModule.getPlaybackState().status).toBe('error');
+    expect(chromeMock.runtime.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'stop', target: 'offscreen' }));
+  });
+
+  it('reads from the right-clicked paragraph', async () => {
+    await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-from-here' }, { id: 6 });
+
+    expect(tabMessages).toContainEqual({ tabId: 6, message: { type: 'startReading', payload: { from: 'contextTarget' } } });
+  });
+
+  it('shows why reading could not start', async () => {
+    mockStorage.delete('apiKey');
+
+    await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-from-here' }, { id: 6 });
+
+    expect(serviceWorkerModule.getPlaybackState().status).toBe('error');
+  });
+
+  it('replaces what is playing', async () => {
+    await serviceWorkerModule.updatePlaybackState({ status: 'playing' });
+
+    await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-from-here' }, { id: 6 });
+
+    expect(tabMessages).toContainEqual({ tabId: 6, message: { type: 'startReading', payload: { from: 'contextTarget' } } });
   });
 });

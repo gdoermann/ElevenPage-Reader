@@ -389,15 +389,19 @@ async function updatePlaybackState(updates) {
  * This ensures state synchronization across all extension components
  */
 async function broadcastStateChange() {
-  const message = {
+  // Read the state when sending, not before the tab query: a change made
+  // while the query waits must not be overtaken by this older snapshot
+  const currentMessage = () => ({
     type: MessageType.PLAYBACK_STATE_CHANGE,
     state: getPlaybackState()
-  };
+  });
+  let message = currentMessage();
 
   // Broadcast to all tabs (content scripts). Not awaited per tab: one tab
   // that never answers would stall every state change, and playback with it.
   try {
     const tabs = await chrome.tabs.query({});
+    message = currentMessage();
     for (const tab of tabs) {
       chrome.tabs.sendMessage(tab.id, message).catch(() => {
         // Tab may not have content script, ignore
@@ -436,7 +440,7 @@ function getCurrentPlaybackState() {
  * @returns {Promise<Object>}
  */
 async function handlePlay(payload) {
-  const { tabId, text, paragraphIndex = 0 } = payload;
+  const { tabId, text, paragraphIndex = 0, from, selectionText } = payload;
 
   // Check if already playing
   if (playbackState.status === PlaybackStatus.PLAYING) {
@@ -470,9 +474,18 @@ async function handlePlay(payload) {
     }
   }
 
+  // A play with text owns playback from here, so a newer play or Stop wins
+  // over it. A play without text only asks the page for text, and takes
+  // nothing over until that text arrives as a new play.
+  const hasText = Boolean(text && text.trim());
+  const requestedGeneration = hasText ? ++playbackGeneration : playbackGeneration;
+
   // Get API key and voice
   const apiKey = await getFromStorage(STORAGE_KEYS.API_KEY);
   const voiceId = await getFromStorage(STORAGE_KEYS.SELECTED_VOICE_ID);
+  if (requestedGeneration !== playbackGeneration) {
+    return { success: false, error: 'Superseded by a newer request' };
+  }
 
   if (!apiKey) {
     return { success: false, error: 'API key not configured' };
@@ -483,10 +496,9 @@ async function handlePlay(payload) {
   }
 
   if (!text || text.trim().length === 0) {
-    return startReadingInTab(tabId);
+    return startReadingInTab(tabId, { from, selectionText });
   }
-
-  const generation = ++playbackGeneration;
+  const generation = requestedGeneration;
 
   // Cancel any TTS request from a previous play that is still in flight
   playAbortController?.abort();
@@ -502,6 +514,9 @@ async function handlePlay(payload) {
     currentTime: 0,
     error: null
   });
+  if (generation !== playbackGeneration) {
+    return { success: false, error: 'Superseded by a newer request' };
+  }
 
   audioContext.tabId = tabId;
 
@@ -520,6 +535,9 @@ async function handlePlay(payload) {
 
     // Ensure offscreen document exists and play audio
     await ensureOffscreenDocument();
+    if (generation !== playbackGeneration) {
+      return { success: false, error: 'Superseded by a newer request' };
+    }
 
     await sendToOffscreen({
       type: 'play',
@@ -845,7 +863,7 @@ async function handleSetTotalParagraphs(payload) {
  * @param {number} [tabId]
  * @returns {Promise<Object>}
  */
-async function startReadingInTab(tabId) {
+async function startReadingInTab(tabId, { from, selectionText } = {}) {
   if (!tabId) {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     tabId = tab?.id;
@@ -854,7 +872,11 @@ async function startReadingInTab(tabId) {
     return { success: false, error: 'No active tab found' };
   }
   try {
-    const response = await chrome.tabs.sendMessage(tabId, { type: MessageType.START_READING });
+    const payload = Object.fromEntries(Object.entries({ from, selectionText }).filter(([, value]) => value !== undefined));
+    const message = Object.keys(payload).length
+      ? { type: MessageType.START_READING, payload }
+      : { type: MessageType.START_READING };
+    const response = await chrome.tabs.sendMessage(tabId, message);
     return response || { success: false, error: 'No response from content script' };
   } catch (error) {
     return { success: false, error: 'Content script not loaded on this page' };
@@ -978,6 +1000,10 @@ async function stopOffscreenAudio() {
  * @returns {Promise<Object>}
  */
 async function requestAndPlayParagraph(paragraphIndex) {
+  // A manual jump takes over from any pending continuation; a Stop or
+  // newer play while this awaits takes over from it
+  const generation = ++playbackGeneration;
+
   // Clear preload state since we're manually navigating
   clearPreloadState();
 
@@ -987,6 +1013,9 @@ async function requestAndPlayParagraph(paragraphIndex) {
   audioContext.audioData = null;
   audioContext.alignmentData = null;
   await persistAudioContext();
+  if (generation !== playbackGeneration) {
+    return { success: false, error: 'Superseded by a newer request' };
+  }
 
   // Update state to loading
   await updatePlaybackState({
@@ -1008,6 +1037,9 @@ async function requestAndPlayParagraph(paragraphIndex) {
       type: MessageType.GET_NEXT_PARAGRAPH,
       paragraphIndex
     });
+    if (generation !== playbackGeneration) {
+      return { success: false, error: 'Superseded by a newer request' };
+    }
 
     if (!response?.success || !response?.text) {
       await handleStop();
@@ -1021,6 +1053,9 @@ async function requestAndPlayParagraph(paragraphIndex) {
       paragraphIndex
     });
   } catch (error) {
+    if (generation !== playbackGeneration) {
+      return { success: false, error: 'Superseded by a newer request' };
+    }
     console.error('Error during paragraph skip:', error);
     await handleStop();
     return { success: false, error: error.message };
@@ -1033,6 +1068,8 @@ async function requestAndPlayParagraph(paragraphIndex) {
  * @returns {Promise<void>}
  */
 async function requestNextParagraph(paragraphIndex) {
+  // A Stop or newer play while this awaits takes over
+  const generation = playbackGeneration;
   // The tab that answers is the tab the text belongs to
   const { tabId } = audioContext;
   if (!tabId) {
@@ -1047,6 +1084,11 @@ async function requestNextParagraph(paragraphIndex) {
 
   try {
     const response = await chrome.tabs.sendMessage(tabId, message);
+    if (generation !== playbackGeneration) return;
+    if (!playbackState.autoContinue) {
+      await handleStop();
+      return;
+    }
 
     if (response && response.success && response.text) {
       // Initiate playback of the next paragraph
@@ -1060,6 +1102,7 @@ async function requestNextParagraph(paragraphIndex) {
       await handleStop();
     }
   } catch (error) {
+    if (generation !== playbackGeneration) return;
     // Content script not responding or tab closed - stop playback
     console.error('Error requesting next paragraph:', error);
     await handleStop();
@@ -1073,15 +1116,19 @@ async function requestNextParagraph(paragraphIndex) {
  * @returns {Promise<void>}
  */
 async function handleAudioEnded() {
-  const { autoContinue, currentParagraphIndex, totalParagraphs } = playbackState;
+  const { currentParagraphIndex, totalParagraphs } = playbackState;
+  // Stop, a new play or a skip while this continuation waits supersedes it
+  const generation = playbackGeneration;
+  const superseded = () => generation !== playbackGeneration;
 
   // First, clean up the current audio state
   audioContext.audioData = null;
   audioContext.alignmentData = null;
   await persistAudioContext();
+  if (superseded()) return;
 
   // Check if auto-continue is enabled and there's a next paragraph
-  if (!autoContinue || currentParagraphIndex >= totalParagraphs - 1) {
+  if (!playbackState.autoContinue || currentParagraphIndex >= totalParagraphs - 1) {
     // Stop playback - either auto-continue is disabled or we're at the last paragraph
     clearPreloadState();
     await handleStop();
@@ -1093,31 +1140,48 @@ async function handleAudioEnded() {
   // Check if we have preloaded audio for the next paragraph
   if (preloadState.paragraphIndex === nextIndex && preloadState.audioData) {
     // Use cached audio immediately
-    await playPreloadedAudio(nextIndex);
-  } else if (preloadState.paragraphIndex === nextIndex && preloadState.pendingRequest) {
-    // Wait for pending preload to complete
-    await updatePlaybackState({ status: PlaybackStatus.LOADING });
-    // Stop or a new play while waiting supersedes this continuation
-    const generation = playbackGeneration;
+    await playPreloadedOrReport(nextIndex, generation);
+    return;
+  }
+
+  const pending = preloadState.paragraphIndex === nextIndex ? preloadState.pendingRequest : null;
+  await updatePlaybackState({ status: PlaybackStatus.LOADING });
+  if (pending) {
+    // Wait for the pending preload to complete
     try {
-      await preloadState.pendingRequest;
-      if (generation !== playbackGeneration) return;
-      if (preloadState.audioData) {
-        await playPreloadedAudio(nextIndex);
-      } else {
-        // Preload failed, fall back to on-demand
-        await requestNextParagraph(nextIndex);
-      }
+      await pending;
     } catch (error) {
-      if (generation !== playbackGeneration) return;
-      // Preload failed, fall back to on-demand
-      console.log('Preload request failed, falling back to on-demand:', error.message);
-      await requestNextParagraph(nextIndex);
+      if (!superseded()) {
+        console.log('Preload request failed, falling back to on-demand:', error.message);
+      }
     }
+  }
+  if (superseded()) return;
+  // Turning auto-continue off cancels the preload; that is not a failure to retry
+  if (!playbackState.autoContinue) {
+    await handleStop();
+    return;
+  }
+
+  if (preloadState.paragraphIndex === nextIndex && preloadState.audioData) {
+    await playPreloadedOrReport(nextIndex, generation);
   } else {
-    // No preload available, load on-demand (fallback)
-    await updatePlaybackState({ status: PlaybackStatus.LOADING });
+    // No preload, or it failed: load on demand
     await requestNextParagraph(nextIndex);
+  }
+}
+
+/**
+ * Play preloaded audio, ending in an error state if it cannot start
+ * @param {number} paragraphIndex
+ * @param {number} generation - Playback generation that owns this continuation
+ */
+async function playPreloadedOrReport(paragraphIndex, generation) {
+  try {
+    await playPreloadedAudio(paragraphIndex, generation);
+  } catch (error) {
+    if (generation !== playbackGeneration) return;
+    await updatePlaybackState({ status: PlaybackStatus.ERROR, error: error.message });
   }
 }
 
@@ -1127,11 +1191,12 @@ async function handleAudioEnded() {
  * @param {number} paragraphIndex - Paragraph index to play
  * @returns {Promise<void>}
  */
-async function playPreloadedAudio(paragraphIndex) {
+async function playPreloadedAudio(paragraphIndex, generation) {
   // Move preloaded data to active audio context
   audioContext.audioData = preloadState.audioData;
   audioContext.alignmentData = preloadState.alignmentData;
   await persistAudioContext();
+  if (generation !== playbackGeneration) return;
 
   // Clear preload state
   clearPreloadState();
@@ -1147,6 +1212,7 @@ async function playPreloadedAudio(paragraphIndex) {
 
   // Play the audio
   await ensureOffscreenDocument();
+  if (generation !== playbackGeneration) return;
   await sendToOffscreen({
     type: 'play',
     audioBase64: audioContext.audioData,
@@ -1286,6 +1352,91 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true; // Keep channel open for async response
 });
 
+const MENU_READ_SELECTION = 'read-selection';
+const MENU_READ_FROM_HERE = 'read-from-here';
+
+/**
+ * Right-click menu items. Recreated on install and update; Chrome keeps
+ * them across worker restarts.
+ */
+async function registerContextMenus() {
+  // removeAll returns a promise only from Chrome 123; the callback works everywhere
+  await new Promise((resolve) => chrome.contextMenus.removeAll(resolve));
+  chrome.contextMenus.create({ id: MENU_READ_SELECTION, title: 'Read selection aloud', contexts: ['selection'] });
+  chrome.contextMenus.create({ id: MENU_READ_FROM_HERE, title: 'Read aloud from here', contexts: ['page'] });
+}
+
+/**
+ * @param {{menuItemId: string}} info
+ * @param {{id: number}} [tab]
+ * @returns {Promise<Object|undefined>}
+ */
+async function handleContextMenuClick(info, tab) {
+  if (!tab?.id) return undefined;
+  await stateReady;
+  const from = info.menuItemId === MENU_READ_FROM_HERE ? 'contextTarget' : 'selection';
+  // A menu click is a request to read something new, even mid-playback
+  await handleStop();
+  // The content script runs only in the top frame and cannot see a frame's selection
+  if (from === 'selection' && info.frameId) {
+    const error = 'Text selected inside an embedded frame cannot be read';
+    await updatePlaybackState({ status: PlaybackStatus.ERROR, error });
+    return { success: false, error };
+  }
+  const result = await handlePlay({ tabId: tab.id, from, selectionText: info.selectionText });
+  // A menu click has no popup to show a failure, so the player shows it
+  if (!result.success) {
+    await updatePlaybackState({ status: PlaybackStatus.ERROR, error: result.error });
+  }
+  return result;
+}
+
+chrome.runtime.onInstalled.addListener(registerContextMenus);
+chrome.contextMenus.onClicked.addListener(handleContextMenuClick);
+
+/**
+ * Keyboard shortcuts declared under "commands" in manifest.json
+ * @param {string} command
+ * @param {{id: number}} [tab] - Tab the shortcut was pressed in
+ * @returns {Promise<void>}
+ */
+async function handleCommand(command, tab) {
+  await stateReady;
+  const { status } = playbackState;
+  const active = status === PlaybackStatus.PLAYING || status === PlaybackStatus.PAUSED;
+
+  switch (command) {
+    case 'play-pause':
+      if (status === PlaybackStatus.PLAYING) {
+        await handlePause();
+      } else if (status !== PlaybackStatus.LOADING) {
+        // A shortcut has no popup to show a failure, so the player shows it
+        const result = await handlePlay({ tabId: tab?.id });
+        if (!result.success) {
+          await updatePlaybackState({ status: PlaybackStatus.ERROR, error: result.error });
+        }
+      }
+      break;
+    case 'stop':
+      await handleStop();
+      break;
+    case 'seek-back':
+      await handleSeek({ delta: -10 });
+      break;
+    case 'seek-forward':
+      await handleSeek({ delta: 10 });
+      break;
+    case 'next-paragraph':
+      if (active) await handleSkipNext();
+      break;
+    case 'previous-paragraph':
+      if (active) await handleSkipPrevious();
+      break;
+  }
+}
+
+chrome.commands.onCommand.addListener(handleCommand);
+
 /**
  * Handle tab close - stop playback if active tab closes
  */
@@ -1344,6 +1495,9 @@ export {
   handleSkipNext,
   handleSkipPrevious,
   handleSeek,
+  registerContextMenus,
+  handleContextMenuClick,
+  handleCommand,
   handleInitialize,
   requestAndPlayParagraph,
   handleAudioEnded,

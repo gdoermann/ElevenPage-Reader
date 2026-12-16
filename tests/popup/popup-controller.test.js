@@ -200,3 +200,18 @@ describe('PopupController model picker', () => {
     expect(document.getElementById('model-select').disabled).toBe(true);
   });
 });
+
+describe('PopupController keyboard shortcuts link', () => {
+  beforeEach(() => vi.resetModules());
+
+  it('opens the browser shortcut settings', async () => {
+    setup({ apiKey: 'sk_test_key_12345678' });
+    global.chrome.tabs = { create: vi.fn() };
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    document.getElementById('shortcuts-btn').click();
+
+    expect(global.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://extensions/shortcuts' });
+  });
+});
