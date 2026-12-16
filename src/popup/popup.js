@@ -99,7 +99,6 @@ class PopupController {
       const result = await chrome.storage.local.get([
         STORAGE_KEYS.API_KEY,
         STORAGE_KEYS.SELECTED_VOICE_ID,
-        STORAGE_KEYS.SELECTED_MODEL_ID,
         STORAGE_KEYS.PLAYBACK_SPEED,
         STORAGE_KEYS.AUTO_START
       ]);
@@ -116,8 +115,9 @@ class PopupController {
         this.setKeySaved(true);
 
         // Enable voice selection and load voices
+        // Not awaited: a slow model list must not hold up the other settings
+        this.loadModels();
         await this.loadVoices();
-        await this.loadModels(result[STORAGE_KEYS.SELECTED_MODEL_ID] || DEFAULTS[STORAGE_KEYS.SELECTED_MODEL_ID]);
       }
 
       // Load playback speed
@@ -215,7 +215,8 @@ class PopupController {
         this.elements.toggleKeyVisibility.setAttribute('aria-pressed', 'false');
         this.setKeySaved(true);
 
-        // Load voices with new key
+        // Load voices and models with new key
+        this.loadModels();
         await this.loadVoices();
       } else {
         this.showStatus(this.elements.apiKeyStatus, response.error || 'Failed to save API key', 'error');
@@ -252,20 +253,30 @@ class PopupController {
   }
 
   /**
-   * Fill the model dropdown; on failure it keeps the default model
-   * @param {string} selectedModelId
+   * Fill the model dropdown. The saved model always stays visible and
+   * selected, even when the list fails to load or no longer offers it.
    */
-  async loadModels(selectedModelId) {
+  async loadModels() {
+    const stored = await chrome.storage.local.get([STORAGE_KEYS.SELECTED_MODEL_ID]);
+    const savedId = stored[STORAGE_KEYS.SELECTED_MODEL_ID] || DEFAULTS[STORAGE_KEYS.SELECTED_MODEL_ID];
+    const select = this.elements.modelSelect;
+    const option = (value, label) => {
+      const element = document.createElement('option');
+      element.value = value;
+      element.textContent = label || value;
+      return element;
+    };
+    select.replaceChildren(option(savedId));
+    select.value = savedId;
+
     const response = await this.sendMessage(MessageType.GET_MODELS, {}).catch(() => null);
     if (!response?.success) return;
-    const select = this.elements.modelSelect;
-    select.replaceChildren(...response.models.map(({ model_id, name }) => {
-      const option = document.createElement('option');
-      option.value = model_id;
-      option.textContent = name;
-      return option;
-    }));
-    select.value = selectedModelId;
+    const models = response.models.map(({ model_id, name }) => option(model_id, name));
+    if (!response.models.some(({ model_id }) => model_id === savedId)) {
+      models.push(option(savedId));
+    }
+    select.replaceChildren(...models);
+    select.value = savedId;
     select.disabled = false;
   }
 

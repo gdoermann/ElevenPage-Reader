@@ -123,4 +123,44 @@ describe('PopupController model picker', () => {
 
     expect(global.chrome.storage.local.set).toHaveBeenCalledWith({ selectedModelId: 'eleven_flash_v2_5' });
   });
+
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('fills the picker right after the first key is saved', async () => {
+    setup({});
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    document.getElementById('api-key-input').value = 'sk_new_key_87654321';
+    document.getElementById('save-api-key').click();
+    await flush();
+
+    const select = document.getElementById('model-select');
+    expect(select.disabled).toBe(false);
+    expect(select.options.length).toBe(2);
+  });
+
+  it('shows the saved model when the list cannot load', async () => {
+    setup({ apiKey: 'sk_test_key_12345678', selectedVoiceId: 'vA', selectedModelId: 'eleven_multilingual_v2' });
+    const send = global.chrome.runtime.sendMessage;
+    global.chrome.runtime.sendMessage = vi.fn((message, callback) => (
+      message.type === 'getModels' ? callback({ success: false, error: 'offline' }) : send(message, callback)
+    ));
+    const { PopupController } = await import('../../src/popup/popup.js');
+
+    await new PopupController().init();
+    await flush();
+
+    expect(document.getElementById('model-select').value).toBe('eleven_multilingual_v2');
+  });
+
+  it('keeps a saved model the list no longer offers', async () => {
+    setup({ apiKey: 'sk_test_key_12345678', selectedVoiceId: 'vA', selectedModelId: 'eleven_turbo_v2_5' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+
+    await new PopupController().init();
+    await flush();
+
+    expect(document.getElementById('model-select').value).toBe('eleven_turbo_v2_5');
+  });
 });
