@@ -2671,6 +2671,64 @@ describe('audio cache in playback', () => {
       expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
     });
 
+    it('Previous pressed while auto-continue waits for its paragraph wins', async () => {
+      const replies = { 0: deferred(), 1: deferred() };
+      chromeMock.tabs.sendMessage.mockImplementation((tabId, message) => {
+        if (message.type === 'getNextParagraph') return replies[message.paragraphIndex].promise;
+        return Promise.resolve();
+      });
+      serviceWorkerModule.setAudioContextTabId(3);
+
+      const ended = serviceWorkerModule.handleAudioEnded();
+      await tick();
+      const previous = serviceWorkerModule.requestAndPlayParagraph(0);
+      await tick();
+      ttsRequests.length = 0;
+      replies[1].resolve({ success: true, text: 'Auto continued paragraph.', paragraphIndex: 1 });
+      await tick();
+      replies[0].resolve({ success: true, text: 'Previous paragraph.', paragraphIndex: 0 });
+      await Promise.all([ended, previous]);
+
+      // The only later request is the normal preload of the paragraph after it
+      expect(ttsRequests[0]).toBe('Previous paragraph.');
+      expect(serviceWorkerModule.getPlaybackState()).toMatchObject({ status: 'playing', currentParagraphIndex: 0 });
+    });
+
+    it('Stop during the on-demand loading broadcast does not fetch the next paragraph', async () => {
+      serviceWorkerModule.setAudioContextTabId(3);
+      const broadcast = deferred();
+      chromeMock.tabs.query.mockImplementationOnce(() => broadcast.promise);
+
+      const ended = serviceWorkerModule.handleAudioEnded();
+      await tick();
+      await serviceWorkerModule.handleStop();
+      tabMessages = [];
+      broadcast.resolve([]);
+      await ended;
+
+      expect(tabMessages.filter((m) => m.message.type === 'getNextParagraph')).toEqual([]);
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+    });
+
+    it('Stop while Play reads its settings does not start playback', async () => {
+      await serviceWorkerModule.updatePlaybackState({ status: 'idle' });
+      const settings = deferred();
+      const get = chromeMock.storage.local.get.getMockImplementation();
+      chromeMock.storage.local.get.mockImplementationOnce((keys, callback) => {
+        settings.promise.then(() => get(keys, callback));
+      });
+
+      const play = serviceWorkerModule.handlePlay({ tabId: 3, text: 'Cancelled before it began.', paragraphIndex: 0 });
+      await tick();
+      await serviceWorkerModule.handleStop();
+      ttsRequests.length = 0;
+      settings.resolve();
+      await play;
+
+      expect(ttsRequests).toEqual([]);
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+    });
+
     it('Stop while waiting on the next paragraph does not start playing again', async () => {
       const hit = deferred();
       serviceWorkerModule.setAudioCache({ get: () => hit.promise, put: vi.fn() });
