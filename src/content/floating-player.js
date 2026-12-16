@@ -1,37 +1,55 @@
 // ElevenPage Reader - Floating Player
-// Injects and manages the floating control overlay
+// A tall control column. It starts as a small tab docked to the right edge
+// so it never covers the page, opens into a column, and can pop out into a
+// card that is dragged anywhere.
 
 import { MessageType, PlaybackStatus } from '../shared/constants.js';
 
-/**
- * Speed options for the speed control
- */
 const SPEED_OPTIONS = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 
-/**
- * FloatingPlayer class manages the floating control overlay
- */
+const LAYOUT_KEY = 'playerLayout';
+const EDGE_MARGIN = 8;
+
+const ICONS = {
+  play: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11l9-5.5-9-5.5z"/></svg>',
+  pause: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2h4v12H3V2zm6 0h4v12H9V2z"/></svg>',
+  stop: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="3" y="3" width="10" height="10" rx="1"/></svg>',
+  previous: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2h2v12H3V2zm4 6l7 6V2l-7 6z"/></svg>',
+  next: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M11 2h2v12h-2V2zM2 2l7 6-7 6V2z"/></svg>',
+  collapse: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 3l5 5-5 5"/></svg>',
+  popOut: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h5v5M14 2L8 8M12 10v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg>',
+  popIn: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2L8 8M8 4v4h4M6 2H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-3"/></svg>',
+  close: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  grip: '<svg viewBox="0 0 16 8" fill="currentColor"><circle cx="4" cy="2" r="1"/><circle cx="8" cy="2" r="1"/><circle cx="12" cy="2" r="1"/><circle cx="4" cy="6" r="1"/><circle cx="8" cy="6" r="1"/><circle cx="12" cy="6" r="1"/></svg>',
+  bars: '<span class="elevenlabs-fp-bars"><i></i><i></i><i></i></span>'
+};
+
+function storage() {
+  return typeof chrome !== 'undefined' ? chrome.storage?.local : undefined;
+}
+
 class FloatingPlayer {
   constructor() {
     this.container = null;
+    this.tabButton = null;
     this.skipPreviousButton = null;
     this.playPauseButton = null;
     this.skipNextButton = null;
     this.stopButton = null;
     this.speedSelect = null;
     this.statusText = null;
-    this.isDragging = false;
-    this.dragOffset = { x: 0, y: 0 };
-    this.position = { x: 20, y: 20 };
+    this.popOutButton = null;
+    this.ready = Promise.resolve();
+    this.layout = { mode: 'docked', open: false, dockTop: null, x: 20, y: 20 };
+    this.drag = null;
     this.currentState = {
       status: PlaybackStatus.IDLE,
       speed: 1.0
     };
 
-    // Bind methods
-    this.onMouseDown = this.onMouseDown.bind(this);
-    this.onMouseMove = this.onMouseMove.bind(this);
-    this.onMouseUp = this.onMouseUp.bind(this);
+    this.onPointerDown = this.onPointerDown.bind(this);
+    this.onPointerMove = this.onPointerMove.bind(this);
+    this.onPointerUp = this.onPointerUp.bind(this);
     this.onPlayPauseClick = this.onPlayPauseClick.bind(this);
     this.onStopClick = this.onStopClick.bind(this);
     this.onSpeedChange = this.onSpeedChange.bind(this);
@@ -39,82 +57,48 @@ class FloatingPlayer {
     this.onSkipNextClick = this.onSkipNextClick.bind(this);
   }
 
-  /**
-   * Create the floating player DOM structure
-   * @returns {HTMLElement}
-   */
+  button(className, html, title, onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    button.innerHTML = html;
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
   createPlayerElement() {
     const container = document.createElement('div');
     container.className = 'elevenlabs-floating-player';
     container.id = 'elevenlabs-floating-player';
 
-    // Header with drag handle
+    this.tabButton = this.button('elevenlabs-fp-tab', ICONS.play, 'Open ElevenPage Reader', () => this.open());
+    container.appendChild(this.tabButton);
+
+    const panel = document.createElement('div');
+    panel.className = 'elevenlabs-fp-panel';
+
     const header = document.createElement('div');
     header.className = 'elevenlabs-fp-header';
+    header.title = 'Drag to move';
+    header.innerHTML = ICONS.grip;
+    panel.appendChild(header);
 
-    const title = document.createElement('span');
-    title.className = 'elevenlabs-fp-title';
-    title.textContent = 'ElevenPage Reader';
-    header.appendChild(title);
+    panel.appendChild(this.button('elevenlabs-fp-collapse elevenlabs-fp-icon-btn', ICONS.collapse, 'Collapse to edge', () => this.collapse()));
 
-    const closeBtn = document.createElement('button');
-    closeBtn.className = 'elevenlabs-fp-close';
-    closeBtn.innerHTML = '&times;';
-    closeBtn.title = 'Hide player';
-    closeBtn.addEventListener('click', () => this.hide());
-    header.appendChild(closeBtn);
-
-    container.appendChild(header);
-
-    // Controls container
     const controls = document.createElement('div');
     controls.className = 'elevenlabs-fp-controls';
-
-    // Skip Previous button
-    this.skipPreviousButton = document.createElement('button');
-    this.skipPreviousButton.className = 'elevenlabs-fp-btn elevenlabs-fp-skip-prev';
-    this.skipPreviousButton.innerHTML = this.getSkipPreviousIcon();
-    this.skipPreviousButton.title = 'Previous paragraph';
-    this.skipPreviousButton.addEventListener('click', this.onSkipPreviousClick);
-    controls.appendChild(this.skipPreviousButton);
-
-    // Play/Pause button
-    this.playPauseButton = document.createElement('button');
-    this.playPauseButton.className = 'elevenlabs-fp-btn elevenlabs-fp-play-pause';
-    this.playPauseButton.innerHTML = this.getPlayIcon();
-    this.playPauseButton.title = 'Play';
-    this.playPauseButton.addEventListener('click', this.onPlayPauseClick);
-    controls.appendChild(this.playPauseButton);
-
-    // Skip Next button
-    this.skipNextButton = document.createElement('button');
-    this.skipNextButton.className = 'elevenlabs-fp-btn elevenlabs-fp-skip-next';
-    this.skipNextButton.innerHTML = this.getSkipNextIcon();
-    this.skipNextButton.title = 'Next paragraph';
-    this.skipNextButton.addEventListener('click', this.onSkipNextClick);
-    controls.appendChild(this.skipNextButton);
-
-    // Stop button
-    this.stopButton = document.createElement('button');
-    this.stopButton.className = 'elevenlabs-fp-btn elevenlabs-fp-stop';
-    this.stopButton.innerHTML = this.getStopIcon();
-    this.stopButton.title = 'Stop';
-    this.stopButton.addEventListener('click', this.onStopClick);
-    controls.appendChild(this.stopButton);
-
-    // Speed control
-    const speedContainer = document.createElement('div');
-    speedContainer.className = 'elevenlabs-fp-speed-container';
-
-    const speedLabel = document.createElement('label');
-    speedLabel.className = 'elevenlabs-fp-speed-label';
-    speedLabel.textContent = 'Speed:';
-    speedContainer.appendChild(speedLabel);
+    this.skipPreviousButton = this.button('elevenlabs-fp-btn elevenlabs-fp-skip-prev', this.getSkipPreviousIcon(), 'Previous paragraph', this.onSkipPreviousClick);
+    this.playPauseButton = this.button('elevenlabs-fp-btn elevenlabs-fp-play-pause', this.getPlayIcon(), 'Play', this.onPlayPauseClick);
+    this.skipNextButton = this.button('elevenlabs-fp-btn elevenlabs-fp-skip-next', this.getSkipNextIcon(), 'Next paragraph', this.onSkipNextClick);
+    this.stopButton = this.button('elevenlabs-fp-btn elevenlabs-fp-stop', this.getStopIcon(), 'Stop', this.onStopClick);
+    controls.append(this.skipPreviousButton, this.playPauseButton, this.skipNextButton, this.stopButton);
+    panel.appendChild(controls);
 
     this.speedSelect = document.createElement('select');
     this.speedSelect.className = 'elevenlabs-fp-speed-select';
     this.speedSelect.title = 'Playback speed';
-
     SPEED_OPTIONS.forEach(speed => {
       const option = document.createElement('option');
       option.value = speed.toString();
@@ -122,216 +106,193 @@ class FloatingPlayer {
       if (speed === 1.0) option.selected = true;
       this.speedSelect.appendChild(option);
     });
-
     this.speedSelect.addEventListener('change', this.onSpeedChange);
-    speedContainer.appendChild(this.speedSelect);
+    panel.appendChild(this.speedSelect);
 
-    controls.appendChild(speedContainer);
-    container.appendChild(controls);
-
-    // Status text
     this.statusText = document.createElement('div');
     this.statusText.className = 'elevenlabs-fp-status';
     this.statusText.textContent = 'Ready';
-    container.appendChild(this.statusText);
+    panel.appendChild(this.statusText);
 
+    const footer = document.createElement('div');
+    footer.className = 'elevenlabs-fp-footer';
+    this.popOutButton = this.button('elevenlabs-fp-popout elevenlabs-fp-icon-btn', ICONS.popOut, 'Pop out', () => this.togglePopOut());
+    footer.appendChild(this.popOutButton);
+    footer.appendChild(this.button('elevenlabs-fp-close elevenlabs-fp-icon-btn', ICONS.close, 'Hide player', () => this.hide()));
+    panel.appendChild(footer);
+
+    container.appendChild(panel);
+    header.addEventListener('pointerdown', this.onPointerDown);
     return container;
   }
 
-
-  /**
-   * Get SVG icon for play button
-   * @returns {string}
-   */
   getPlayIcon() {
-    return `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-      <path d="M4 2.5v11l9-5.5-9-5.5z"/>
-    </svg>`;
+    return ICONS.play;
   }
 
-  /**
-   * Get SVG icon for pause button
-   * @returns {string}
-   */
   getPauseIcon() {
-    return `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-      <path d="M3 2h4v12H3V2zm6 0h4v12H9V2z"/>
-    </svg>`;
+    return ICONS.pause;
   }
 
-  /**
-   * Get SVG icon for stop button
-   * @returns {string}
-   */
   getStopIcon() {
-    return `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-      <rect x="3" y="3" width="10" height="10"/>
-    </svg>`;
+    return ICONS.stop;
   }
 
-  /**
-   * Get SVG icon for skip previous button
-   * @returns {string}
-   */
   getSkipPreviousIcon() {
-    return `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-      <path d="M3 2h2v12H3V2zm4 6l7 6V2l-7 6z"/>
-    </svg>`;
+    return ICONS.previous;
   }
 
-  /**
-   * Get SVG icon for skip next button
-   * @returns {string}
-   */
   getSkipNextIcon() {
-    return `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-      <path d="M11 2h2v12h-2V2zM2 2l7 6-7 6V2z"/>
-    </svg>`;
+    return ICONS.next;
   }
 
-  /**
-   * Show the floating player
-   */
   show() {
     if (this.container) {
-      this.container.style.display = 'block';
+      this.container.style.display = '';
       return;
     }
 
     this.container = this.createPlayerElement();
     document.body.appendChild(this.container);
-
-    // Set initial position
-    this.setPosition(this.position.x, this.position.y);
-
-    // Enable drag functionality
-    this.enableDrag();
-
-    // Sync with current state
+    this.applyLayout();
+    this.ready = this.loadLayout();
     this.syncState();
   }
 
-  /**
-   * Hide the floating player
-   */
   hide() {
     if (this.container) {
       this.container.style.display = 'none';
     }
   }
 
-  /**
-   * Remove the floating player from DOM
-   */
   destroy() {
     if (this.container) {
-      // Remove event listeners
-      document.removeEventListener('mousemove', this.onMouseMove);
-      document.removeEventListener('mouseup', this.onMouseUp);
+      document.removeEventListener('pointermove', this.onPointerMove);
+      document.removeEventListener('pointerup', this.onPointerUp);
 
       this.container.remove();
       this.container = null;
+      this.tabButton = null;
       this.skipPreviousButton = null;
       this.playPauseButton = null;
       this.skipNextButton = null;
       this.stopButton = null;
       this.speedSelect = null;
       this.statusText = null;
+      this.popOutButton = null;
     }
   }
 
-  /**
-   * Check if player is visible
-   * @returns {boolean}
-   */
   isVisible() {
-    return this.container && this.container.style.display !== 'none';
+    return !!this.container && this.container.style.display !== 'none';
   }
 
-  /**
-   * Set the position of the floating player
-   * @param {number} x - X coordinate
-   * @param {number} y - Y coordinate
-   */
-  setPosition(x, y) {
-    this.position = { x, y };
-    if (this.container) {
-      this.container.style.left = `${x}px`;
-      this.container.style.top = `${y}px`;
+  open() {
+    this.layout.open = true;
+    this.applyLayout();
+    this.saveLayout();
+  }
+
+  collapse() {
+    this.layout.open = false;
+    this.applyLayout();
+    this.saveLayout();
+  }
+
+  togglePopOut() {
+    if (this.layout.mode === 'docked') {
+      const rect = this.container.getBoundingClientRect();
+      this.layout.mode = 'floating';
+      this.layout.x = Math.max(EDGE_MARGIN, rect.left - EDGE_MARGIN * 3);
+      this.layout.y = rect.top;
+    } else {
+      this.layout.mode = 'docked';
+    }
+    this.layout.open = true;
+    this.applyLayout();
+    this.saveLayout();
+  }
+
+  async loadLayout() {
+    const store = storage();
+    if (!store) return;
+    try {
+      const result = await store.get([LAYOUT_KEY]);
+      if (result?.[LAYOUT_KEY]) {
+        this.layout = { ...this.layout, ...result[LAYOUT_KEY] };
+        this.applyLayout();
+      }
+    } catch (error) {
+      console.warn('ElevenPage Reader: could not load player layout', error);
     }
   }
 
-  /**
-   * Enable drag functionality for repositioning
-   */
-  enableDrag() {
+  saveLayout() {
+    storage()?.set({ [LAYOUT_KEY]: { ...this.layout } });
+  }
+
+  applyLayout() {
     if (!this.container) return;
+    const { mode, open } = this.layout;
+    const style = this.container.style;
+    this.container.dataset.mode = mode;
+    this.container.dataset.open = String(mode === 'floating' || open);
 
-    const header = this.container.querySelector('.elevenlabs-fp-header');
-    if (header) {
-      header.addEventListener('mousedown', this.onMouseDown);
+    if (mode === 'floating') {
+      style.left = `${this.layout.x}px`;
+      style.top = `${this.layout.y}px`;
+      style.right = '';
+    } else {
+      const top = this.layout.dockTop ?? Math.round(window.innerHeight * 0.3);
+      style.left = '';
+      style.right = '0px';
+      style.top = `${top}px`;
+    }
+
+    if (this.popOutButton) {
+      const label = mode === 'docked' ? 'Pop out' : 'Dock to edge';
+      this.popOutButton.innerHTML = mode === 'docked' ? ICONS.popOut : ICONS.popIn;
+      this.popOutButton.title = label;
+      this.popOutButton.setAttribute('aria-label', label);
     }
   }
 
-  /**
-   * Handle mouse down for drag start
-   * @param {MouseEvent} e
-   */
-  onMouseDown(e) {
-    // Don't start drag if clicking on close button
-    if (e.target.classList.contains('elevenlabs-fp-close')) return;
-
-    this.isDragging = true;
-    this.dragOffset = {
-      x: e.clientX - this.position.x,
-      y: e.clientY - this.position.y
-    };
-
-    document.addEventListener('mousemove', this.onMouseMove);
-    document.addEventListener('mouseup', this.onMouseUp);
-
+  // Docked, the column moves only up and down its edge; floating, it moves
+  // anywhere. Both stay inside the viewport.
+  onPointerDown(e) {
+    const rect = this.container.getBoundingClientRect();
+    this.drag = { dx: e.clientX - rect.left, dy: e.clientY - rect.top };
+    document.addEventListener('pointermove', this.onPointerMove);
+    document.addEventListener('pointerup', this.onPointerUp);
     e.preventDefault();
   }
 
-  /**
-   * Handle mouse move for dragging
-   * @param {MouseEvent} e
-   */
-  onMouseMove(e) {
-    if (!this.isDragging) return;
+  onPointerMove(e) {
+    if (!this.drag) return;
+    const maxX = window.innerWidth - this.container.offsetWidth - EDGE_MARGIN;
+    const maxY = window.innerHeight - this.container.offsetHeight - EDGE_MARGIN;
+    const y = Math.max(EDGE_MARGIN, Math.min(e.clientY - this.drag.dy, maxY));
 
-    const newX = e.clientX - this.dragOffset.x;
-    const newY = e.clientY - this.dragOffset.y;
-
-    // Keep within viewport bounds
-    const maxX = window.innerWidth - (this.container?.offsetWidth || 200);
-    const maxY = window.innerHeight - (this.container?.offsetHeight || 100);
-
-    const boundedX = Math.max(0, Math.min(newX, maxX));
-    const boundedY = Math.max(0, Math.min(newY, maxY));
-
-    this.setPosition(boundedX, boundedY);
+    if (this.layout.mode === 'floating') {
+      this.layout.x = Math.max(EDGE_MARGIN, Math.min(e.clientX - this.drag.dx, maxX));
+      this.layout.y = y;
+    } else {
+      this.layout.dockTop = y;
+    }
+    this.applyLayout();
   }
 
-  /**
-   * Handle mouse up for drag end
-   * @param {MouseEvent} e
-   */
-  onMouseUp(e) {
-    this.isDragging = false;
-    document.removeEventListener('mousemove', this.onMouseMove);
-    document.removeEventListener('mouseup', this.onMouseUp);
+  onPointerUp() {
+    this.drag = null;
+    document.removeEventListener('pointermove', this.onPointerMove);
+    document.removeEventListener('pointerup', this.onPointerUp);
+    this.saveLayout();
   }
 
-
-  /**
-   * Handle play/pause button click
-   */
   async onPlayPauseClick() {
     const status = this.currentState.status;
 
     if (status === PlaybackStatus.PLAYING) {
-      // Pause playback
       await this.sendMessage({ type: MessageType.PAUSE });
     } else if (status !== PlaybackStatus.LOADING) {
       // Resumes when paused; when idle, reads the selection or the page
@@ -339,17 +300,10 @@ class FloatingPlayer {
     }
   }
 
-  /**
-   * Handle stop button click
-   */
   async onStopClick() {
     await this.sendMessage({ type: MessageType.STOP });
   }
 
-  /**
-   * Handle speed change
-   * @param {Event} e
-   */
   async onSpeedChange(e) {
     const speed = parseFloat(e.target.value);
     await this.sendMessage({
@@ -358,25 +312,14 @@ class FloatingPlayer {
     });
   }
 
-  /**
-   * Handle skip previous button click
-   */
   async onSkipPreviousClick() {
     await this.sendMessage({ type: MessageType.SKIP_PREVIOUS });
   }
 
-  /**
-   * Handle skip next button click
-   */
   async onSkipNextClick() {
     await this.sendMessage({ type: MessageType.SKIP_NEXT });
   }
 
-  /**
-   * Send message to service worker
-   * @param {Object} message
-   * @returns {Promise<Object>}
-   */
   async sendMessage(message) {
     return new Promise((resolve) => {
       if (typeof chrome !== 'undefined' && chrome.runtime) {
@@ -389,9 +332,6 @@ class FloatingPlayer {
     });
   }
 
-  /**
-   * Sync state with service worker
-   */
   async syncState() {
     const response = await this.sendMessage({ type: MessageType.GET_STATE });
     if (response.success && response.state) {
@@ -399,73 +339,58 @@ class FloatingPlayer {
     }
   }
 
-  /**
-   * Update the UI based on playback state
-   * @param {Object} state - Playback state object
-   */
-  updatePlaybackState(state) {
-    this.currentState = state;
-
-    // Determine if skip buttons should be disabled
-    const skipButtonsDisabled = state.status === PlaybackStatus.IDLE ||
-                                 state.status === PlaybackStatus.LOADING;
-
-    // Update skip previous button
-    if (this.skipPreviousButton) {
-      this.skipPreviousButton.disabled = skipButtonsDisabled;
-    }
-
-    // Update skip next button
-    if (this.skipNextButton) {
-      this.skipNextButton.disabled = skipButtonsDisabled;
-    }
-
-    // Update play/pause button
-    if (this.playPauseButton) {
-      if (state.status === PlaybackStatus.PLAYING) {
-        this.playPauseButton.innerHTML = this.getPauseIcon();
-        this.playPauseButton.title = 'Pause';
-      } else {
-        this.playPauseButton.innerHTML = this.getPlayIcon();
-        this.playPauseButton.title = 'Play';
-      }
-
-      this.playPauseButton.disabled = state.status === PlaybackStatus.LOADING;
-    }
-
-    // Update stop button
-    if (this.stopButton) {
-      this.stopButton.disabled = state.status === PlaybackStatus.IDLE;
-    }
-
-    // Update status text
-    if (this.statusText) {
-      switch (state.status) {
-        case PlaybackStatus.IDLE:
-          this.statusText.textContent = 'Ready';
-          break;
-        case PlaybackStatus.LOADING:
-          this.statusText.textContent = 'Loading...';
-          break;
-        case PlaybackStatus.PLAYING:
-          this.statusText.textContent = 'Playing';
-          break;
-        case PlaybackStatus.PAUSED:
-          this.statusText.textContent = 'Paused';
-          break;
-        case PlaybackStatus.ERROR:
-          this.statusText.textContent = `Error: ${state.error || 'Unknown error'}`;
-          break;
-        default:
-          this.statusText.textContent = 'Ready';
-      }
+  statusLabel(state) {
+    switch (state.status) {
+      case PlaybackStatus.LOADING:
+        return 'Loading';
+      case PlaybackStatus.PLAYING:
+      case PlaybackStatus.PAUSED:
+        return state.totalParagraphs > 0
+          ? `${state.currentParagraphIndex + 1}/${state.totalParagraphs}`
+          : state.status === PlaybackStatus.PLAYING ? 'Playing' : 'Paused';
+      case PlaybackStatus.ERROR:
+        return 'Error';
+      default:
+        return 'Ready';
     }
   }
 
-  /**
-   * Update the speed control value
-   * @param {number} speed - Speed value (0.5 to 3.0)
-   */
+  updatePlaybackState(state) {
+    this.currentState = state;
+    const isPlaying = state.status === PlaybackStatus.PLAYING;
+    const skipDisabled = state.status === PlaybackStatus.IDLE ||
+                         state.status === PlaybackStatus.LOADING;
+
+    if (this.container) {
+      this.container.dataset.status = state.status;
+    }
+    if (this.skipPreviousButton) {
+      this.skipPreviousButton.disabled = skipDisabled;
+    }
+    if (this.skipNextButton) {
+      this.skipNextButton.disabled = skipDisabled;
+    }
+    if (this.playPauseButton) {
+      this.playPauseButton.innerHTML = isPlaying ? this.getPauseIcon() : this.getPlayIcon();
+      this.playPauseButton.title = isPlaying ? 'Pause' : 'Play';
+      this.playPauseButton.disabled = state.status === PlaybackStatus.LOADING;
+    }
+    if (this.tabButton) {
+      this.tabButton.innerHTML = isPlaying || state.status === PlaybackStatus.LOADING
+        ? ICONS.bars
+        : ICONS.play;
+    }
+    if (this.stopButton) {
+      this.stopButton.disabled = state.status === PlaybackStatus.IDLE;
+    }
+    if (this.statusText) {
+      this.statusText.textContent = this.statusLabel(state);
+      this.statusText.title = state.status === PlaybackStatus.ERROR
+        ? `Error: ${state.error || 'Unknown error'}`
+        : '';
+    }
+  }
+
   updateSpeed(speed) {
     this.currentState.speed = speed;
     if (this.speedSelect) {
@@ -474,5 +399,4 @@ class FloatingPlayer {
   }
 }
 
-// Export for use in content script
 export { FloatingPlayer, MessageType, PlaybackStatus, SPEED_OPTIONS };

@@ -220,10 +220,14 @@ async function startReading() {
     return { success: false, error: 'No readable text on this page' };
   }
   contentState.floatingPlayer.show();
-  return sendMessage({
+  contentState.floatingPlayer.open();
+  // Not the jump's reply: an open popup answers every runtime message too,
+  // and its reply can arrive first.
+  sendMessage({
     type: MessageType.JUMP_TO_PARAGRAPH,
     payload: { paragraphIndex: 0, text: paragraphs[0].text }
   });
+  return { success: true };
 }
 
 function restorePageContent() {
@@ -381,6 +385,7 @@ function setupMessageListener() {
         case MessageType.SHOW_PLAYER:
           if (contentState.floatingPlayer) {
             contentState.floatingPlayer.show();
+            contentState.floatingPlayer.open();
           }
           sendResponse({ success: true });
           break;
