@@ -41,3 +41,52 @@ describe('PopupController saved voice', () => {
     expect(document.getElementById('play-pause-btn').disabled).toBe(false);
   });
 });
+
+describe('PopupController API key section', () => {
+  beforeEach(() => vi.resetModules());
+
+  const isHidden = (id) => document.getElementById(id).hidden;
+
+  it('collapses the key form when a key is saved', async () => {
+    setup({ apiKey: 'sk_test_key_12345678' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+
+    await new PopupController().init();
+
+    expect(isHidden('api-key-form')).toBe(true);
+    expect(isHidden('api-key-summary')).toBe(false);
+  });
+
+  it('opens the key form from Change', async () => {
+    setup({ apiKey: 'sk_test_key_12345678' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    document.getElementById('change-api-key').click();
+
+    expect(isHidden('api-key-form')).toBe(false);
+  });
+
+  it('shows the key form when no key is saved', async () => {
+    setup({});
+    const { PopupController } = await import('../../src/popup/popup.js');
+
+    await new PopupController().init();
+
+    expect(isHidden('api-key-form')).toBe(false);
+    expect(isHidden('api-key-summary')).toBe(true);
+  });
+
+  it('collapses the key form after a key is saved', async () => {
+    setup({});
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    document.getElementById('api-key-input').value = 'sk_new_key_87654321';
+    document.getElementById('save-api-key').click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(isHidden('api-key-form')).toBe(true);
+    expect(isHidden('api-key-summary')).toBe(false);
+  });
+});
