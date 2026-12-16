@@ -2756,6 +2756,33 @@ describe('audio cache in playback', () => {
       expect(serviceWorkerModule.getPlaybackState()).toMatchObject({ status: 'error', error: 'context lookup failed' });
     });
 
+    it('of two overlapping paragraph jumps, the later one plays', async () => {
+      await serviceWorkerModule.updatePlaybackState({ status: 'idle' });
+      // Hold every settings read so both jumps are reading settings at once
+      const held = [];
+      const get = chromeMock.storage.local.get.getMockImplementation();
+      chromeMock.storage.local.get.mockImplementation((keys, callback) => {
+        held.push({ release: () => get(keys, callback) });
+      });
+      const releaseUntil = async (count) => {
+        while (held.length < count) await tick();
+      };
+
+      const older = serviceWorkerModule.handleJumpToParagraph({ tabId: 3, text: 'Older jump.', paragraphIndex: 1 });
+      const newer = serviceWorkerModule.handleJumpToParagraph({ tabId: 3, text: 'Newer jump.', paragraphIndex: 2 });
+      await releaseUntil(2);
+      // The older jump finishes reading its settings first
+      held[0].release();
+      await releaseUntil(3);
+      held[2].release();
+      await tick();
+      chromeMock.storage.local.get.mockImplementation(get);
+      held[1].release();
+      await Promise.all([older, newer]);
+
+      expect(serviceWorkerModule.getPlaybackState()).toMatchObject({ status: 'playing', currentParagraphIndex: 2 });
+    });
+
     it('Stop while Play reads its settings does not start playback', async () => {
       await serviceWorkerModule.updatePlaybackState({ status: 'idle' });
       const settings = deferred();

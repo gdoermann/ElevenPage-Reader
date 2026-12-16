@@ -473,8 +473,11 @@ async function handlePlay(payload) {
     }
   }
 
-  // Stop while the settings load cancels this play
-  const requestedGeneration = playbackGeneration;
+  // A play with text owns playback from here, so a newer play or Stop wins
+  // over it. A play without text only asks the page for text, and takes
+  // nothing over until that text arrives as a new play.
+  const hasText = Boolean(text && text.trim());
+  const requestedGeneration = hasText ? ++playbackGeneration : playbackGeneration;
 
   // Get API key and voice
   const apiKey = await getFromStorage(STORAGE_KEYS.API_KEY);
@@ -494,9 +497,7 @@ async function handlePlay(payload) {
   if (!text || text.trim().length === 0) {
     return startReadingInTab(tabId);
   }
-
-  // This play owns playback from here; Stop or a newer play supersedes it
-  const generation = ++playbackGeneration;
+  const generation = requestedGeneration;
 
   // Cancel any TTS request from a previous play that is still in flight
   playAbortController?.abort();
