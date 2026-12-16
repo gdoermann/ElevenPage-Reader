@@ -2710,11 +2710,50 @@ describe('audio cache in playback', () => {
       await tick();
       await serviceWorkerModule.handleStop();
       tabMessages = [];
-      broadcast.resolve([]);
+      broadcast.resolve([{ id: 3 }]);
       await ended;
 
       expect(tabMessages.filter((m) => m.message.type === 'getNextParagraph')).toEqual([]);
       expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+      // The delayed broadcast carries the state at delivery, not the stale loading state
+      const states = tabMessages.filter((m) => m.message.type === 'playbackStateChange');
+      expect(states.at(-1).message.state.status).toBe('idle');
+    });
+
+    it('a Play with no text that cannot start leaves a pending load to finish', async () => {
+      await serviceWorkerModule.updatePlaybackState({ status: 'idle' });
+      const tts = deferred();
+      const fetchImpl = globalThis.fetch;
+      globalThis.fetch = vi.fn(async (...args) => { await tts.promise; return fetchImpl(...args); });
+      chromeMock.tabs.sendMessage.mockImplementation(async (tabId, message) => {
+        if (message.type === 'startReading') return { success: false, error: 'No readable text on this page' };
+        return undefined;
+      });
+
+      const first = serviceWorkerModule.handlePlay({ tabId: 3, text: 'First load.', paragraphIndex: 0 });
+      await tick();
+      await serviceWorkerModule.handlePlay({ tabId: 4 });
+      tts.resolve();
+      await first;
+
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('playing');
+    });
+
+    it('a failure while starting preloaded audio ends in an error state', async () => {
+      const hit = deferred();
+      serviceWorkerModule.setAudioCache({ get: () => hit.promise, put: vi.fn() });
+      serviceWorkerModule.setAudioContextTabId(3);
+      const preload = serviceWorkerModule.initiatePreload(0);
+      await tick();
+
+      const ended = serviceWorkerModule.handleAudioEnded();
+      await tick();
+      chromeMock.runtime.getContexts.mockRejectedValueOnce(new Error('context lookup failed'));
+      hit.resolve(clipFor('NEXT'));
+      await preload;
+
+      await expect(ended).resolves.toBeUndefined();
+      expect(serviceWorkerModule.getPlaybackState()).toMatchObject({ status: 'error', error: 'context lookup failed' });
     });
 
     it('Stop while Play reads its settings does not start playback', async () => {
