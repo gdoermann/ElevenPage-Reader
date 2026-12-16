@@ -253,7 +253,7 @@ describe('skip rules', () => {
   const texts = (body) => parse(body).map((p) => p.text);
 
   it('drops numbered citation markers', () => {
-    expect(texts('<p>Paris is large.[1] It has museums.[2][3] Founded in 52 BC[4, 5].</p>'))
+    expect(texts('<p>Paris is large.[1] It has museums.[2][3] Founded in 52 BC.[4, 5]</p>'))
       .toEqual(['Paris is large. It has museums. Founded in 52 BC.']);
   });
 
@@ -269,6 +269,27 @@ describe('skip rules', () => {
 
   it('keeps square brackets that are not citations', () => {
     expect(texts('<p>Use the [Save] button.</p>')).toEqual(['Use the [Save] button.']);
+  });
+
+  it('keeps numbers in brackets that are ranges or indexes, not citations', () => {
+    expect(texts('<p>Choose a number in [0, 1]. Read values[0] first.</p>'))
+      .toEqual(['Choose a number in [0, 1]. Read values[0] first.']);
+  });
+
+  it('ends a URL where URL characters end', () => {
+    expect(texts('<p>Read <a href="#">https://example.org/path</a>\u2014carefully.</p>'))
+      .toEqual(['Read example.org\u2014carefully.']);
+    expect(texts('<p>Docs at https://example.org/a<sup class="reference">[1]</sup>.</p>'))
+      .toEqual(['Docs at example.org.']);
+  });
+
+  it('reads the host, not the user name, of a URL with credentials', () => {
+    expect(texts('<p>Open https://speaker:demo@example.org/path now.</p>')).toEqual(['Open example.org now.']);
+  });
+
+  it('skips code and navigation inside a paragraph, keeping words apart', () => {
+    expect(texts('<div data-node-view-content>Before<pre>code</pre>After <nav>Home</nav>end.</div>'))
+      .toEqual(['Before After end.']);
   });
 
   it('skips code blocks', () => {

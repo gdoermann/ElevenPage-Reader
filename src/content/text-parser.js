@@ -136,6 +136,9 @@ const HIDDEN_SELECTOR = [
   'sup.superscript'
 ].join(', ');
 
+// Text inside these is never read, even when it sits within a paragraph
+const SKIPPED_SELECTOR = [HIDDEN_SELECTOR, ...EXCLUDED_SELECTORS].join(', ');
+
 const TEXT_NODE = 3;
 const SHOW_TEXT = 4;
 const START_TO_START = 0;
@@ -175,8 +178,12 @@ function buildTextIndex(range) {
 
   for (const node of nodes) {
     if (!range.intersectsNode(node)) continue;
-    const hidden = node.parentElement && node.parentElement.closest(HIDDEN_SELECTOR);
-    if (hidden && root.contains(hidden)) continue;
+    const skipped = node.parentElement && node.parentElement.closest(SKIPPED_SELECTOR);
+    if (skipped && root.contains(skipped)) {
+      // Keep the words on either side of a skipped code block or menu apart
+      if (chars.length > 0 && !pendingSpace) pendingSpace = { node, offset: 0 };
+      continue;
+    }
 
     const start = node === range.startContainer ? range.startOffset : 0;
     const end = node === range.endContainer ? range.endOffset : node.data.length;
@@ -200,10 +207,14 @@ function buildTextIndex(range) {
 }
 
 // Noise when read aloud: citation markers such as [1], [2, 3] or
-// [citation needed], and the scheme and path of web addresses. A trailing
-// period stays with the sentence.
-const UNSPOKEN = /\[(?:\d+(?:\s*[,\u2013-]\s*\d+)*|citation needed)\]|\b(?:https?:\/\/|www\.)\S*[^\s.,;:!?)\]]/gi;
-const URL_HOST = /^(?:https?:\/\/)?(?:www\.)?([^/?#:]+)/i;
+// [citation needed], and the scheme and path of web addresses. A URL ends
+// where URL characters end, and a trailing period stays with the sentence.
+const UNSPOKEN = /\[(?:\d+(?:\s*[,\u2013-]\s*\d+)*|citation needed)\]|\b(?:https?:\/\/|www\.)[\w\-.~:/?#@!$&'*+,;=%]*[\w\-~/#=&%]/gi;
+const URL_HOST = /^(?:https?:\/\/)?(?:[^@/?#]*@)?(?:www\.)?([^/?#:@]+)/i;
+// A bracketed number is a citation only where citations appear: in a
+// superscript, right after punctuation, or right after another citation.
+// Elsewhere it is a range or index, as in [0, 1] or values[0].
+const AFTER_CITABLE = /[.,;:!?"'\u201d\u2019)]/;
 
 /**
  * Removes unspoken spans from indexed text, keeping each remaining
@@ -214,11 +225,19 @@ const URL_HOST = /^(?:https?:\/\/)?(?:www\.)?([^/?#:]+)/i;
  */
 function dropUnspoken(text, positions) {
   const keep = new Array(text.length).fill(true);
+  let citationEnd = -1;
   for (const match of text.matchAll(UNSPOKEN)) {
+    const isBracket = match[0][0] === '[';
+    if (isBracket && !/citation needed/i.test(match[0])) {
+      const inSuperscript = positions[match.index].node.parentElement?.closest('sup');
+      const citable = inSuperscript || AFTER_CITABLE.test(text[match.index - 1] ?? '') || match.index === citationEnd;
+      if (!citable) continue;
+    }
+    if (isBracket) citationEnd = match.index + match[0].length;
     keep.fill(false, match.index, match.index + match[0].length);
     // A web address is read as its host name: "example.com"
     const host = URL_HOST.exec(match[0]);
-    if (match[0][0] !== '[' && host) {
+    if (!isBracket && host) {
       const start = match.index + host[0].length - host[1].length;
       keep.fill(true, start, start + host[1].length);
     }
