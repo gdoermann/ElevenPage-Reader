@@ -74,7 +74,8 @@ function splitIntoSentences(text) {
 
   // Match sentences ending with . ! ? followed by space or end of string
   // Also handles abbreviations and decimal numbers somewhat
-  const sentenceRegex = /[^.!?]*[.!?]+(?:\s|$)|[^.!?]+$/g;
+  // A period only ends a sentence before whitespace or the end, so 3.14 stays whole
+  const sentenceRegex = /[^]*?[.!?]+(?=\s|$)|[^]+$/g;
   const matches = text.match(sentenceRegex);
 
   if (!matches) {
@@ -470,6 +471,23 @@ function getParagraphText(paragraph) {
   return paragraph.sentences.map(s => s.text).join(' ');
 }
 
+/**
+ * Index of the paragraph a right-click landed in: the paragraph containing
+ * the node, else the next one after it, else the last one.
+ * @param {Array<{element: HTMLElement}>} paragraphs
+ * @param {Node|null} node
+ * @returns {number}
+ */
+function paragraphIndexAt(paragraphs, node) {
+  if (!node || paragraphs.length === 0) return 0;
+  const inside = paragraphs.findIndex(p => p.element.contains(node));
+  if (inside !== -1) return inside;
+  const next = paragraphs.findIndex(
+    p => node.compareDocumentPosition(p.element) & node.DOCUMENT_POSITION_FOLLOWING
+  );
+  return next !== -1 ? next : paragraphs.length - 1;
+}
+
 // Export for use in other modules
 export {
   parsePageContent,
@@ -482,5 +500,6 @@ export {
   splitIntoSentences,
   splitIntoWords,
   getTextContent,
-  escapeHtml
+  escapeHtml,
+  paragraphIndexAt
 };

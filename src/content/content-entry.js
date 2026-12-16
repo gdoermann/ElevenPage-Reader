@@ -1,7 +1,7 @@
 // ElevenPage Reader - Content Script Entry Point
 // This file is bundled by esbuild into dist/content.js
 
-import { parsePageContent, parseRange } from './text-parser.js';
+import { parsePageContent, parseRange, paragraphIndexAt } from './text-parser.js';
 
 import { HighlightManager } from './highlight-manager.js';
 import { injectButtons, removeButtons } from './paragraph-buttons.js';
@@ -174,7 +174,7 @@ function refreshParagraphs() {
  */
 async function playRange(range) {
   const selection = parseRange(document, range);
-  if (selection.paragraphs.length === 0) return;
+  if (selection.paragraphs.length === 0) return false;
 
   if (!contentState.highlightManager) {
     contentState.highlightManager = new HighlightManager();
@@ -200,6 +200,22 @@ async function playRange(range) {
     type: MessageType.JUMP_TO_PARAGRAPH,
     payload: { paragraphIndex: 0, text: selection.paragraphs[0].text }
   });
+  return true;
+}
+
+const collapseSpace = (text) => text.replace(/\s+/g, ' ').trim();
+
+/**
+ * Whether the live selection is the one Chrome reported for the menu click.
+ * Chrome re-spaces selectionText and may cut a long one short, so spacing
+ * is ignored and a reported text that starts the live one counts.
+ * @param {string} live
+ * @param {string} [reported]
+ */
+function isReportedSelection(live, reported) {
+  if (reported === undefined) return true;
+  const reportedText = collapseSpace(reported);
+  return reportedText !== '' && collapseSpace(live).startsWith(reportedText);
 }
 
 /**
@@ -207,25 +223,46 @@ async function playRange(range) {
  * one, otherwise the page from its first paragraph.
  * @returns {Promise<Object>}
  */
-async function startReading() {
+async function startReading({ from, selectionText } = {}) {
   const selection = window.getSelection();
-  if (selection && selection.rangeCount > 0 && selection.toString().trim()) {
-    await playRange(selection.getRangeAt(0).cloneRange());
-    return { success: true };
+  const live = selection && selection.rangeCount > 0 ? selection.toString() : '';
+  if (from !== 'contextTarget' && live.trim() && isReportedSelection(live, selectionText)) {
+    const played = await playRange(selection.getRangeAt(0).cloneRange());
+    return played ? { success: true } : { success: false, error: 'Nothing readable in the selection' };
+  }
+  // The menu's selection lives in a frame this script cannot read, or is gone:
+  // never fall back to reading the page
+  if (from === 'selection') {
+    return { success: false, error: 'Select text on the page first' };
   }
 
   await initialize();
+  // Pick up paragraphs added while something was playing
+  if (from === 'contextTarget') refreshParagraphs();
   const paragraphs = contentState.parsedContent?.paragraphs || [];
   if (paragraphs.length === 0) {
     return { success: false, error: 'No readable text on this page' };
   }
+  // A target from before a page change, or one the page replaced, no longer
+  // says where to start
+  if (from === 'contextTarget' && !lastContextTarget?.isConnected) {
+    return { success: false, error: 'Right-click the text to start from' };
+  }
+  const paragraphIndex = from === 'contextTarget'
+    ? paragraphIndexAt(paragraphs, lastContextTarget)
+    : 0;
   contentState.floatingPlayer.show();
   contentState.floatingPlayer.open();
+  // Another tab may have reported its own count since this page last did
+  await sendMessage({
+    type: MessageType.SET_TOTAL_PARAGRAPHS,
+    payload: { totalParagraphs: paragraphs.length }
+  });
   // Not the jump's reply: an open popup answers every runtime message too,
   // and its reply can arrive first.
   sendMessage({
     type: MessageType.JUMP_TO_PARAGRAPH,
-    payload: { paragraphIndex: 0, text: paragraphs[0].text }
+    payload: { paragraphIndex, text: paragraphs[paragraphIndex].text }
   });
   return { success: true };
 }
@@ -311,8 +348,7 @@ function handleGetNextParagraph(message) {
 
   const paragraph = paragraphs[paragraphIndex];
 
-  // Extract text from paragraph sentences
-  const text = paragraph.sentences.map(s => s.text).join(' ');
+  const { text } = paragraph;
 
   if (!text || text.trim().length === 0) {
     return { success: false, error: 'Paragraph has no text content' };
@@ -354,6 +390,12 @@ function handlePlaybackStateChange(message) {
   console.log('ElevenPage Reader: State synchronized -', playbackState.status);
 }
 
+// Where the last right-click landed, for the "Read aloud from here" menu item
+let lastContextTarget = null;
+document.addEventListener('contextmenu', (event) => {
+  lastContextTarget = event.target;
+}, true);
+
 function setupMessageListener() {
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -380,7 +422,7 @@ function setupMessageListener() {
           sendResponse(response);
           break;
         case MessageType.START_READING:
-          startReading().then(sendResponse);
+          startReading(message.payload).then(sendResponse);
           return true;
         case MessageType.SHOW_PLAYER:
           if (contentState.floatingPlayer) {

@@ -48,6 +48,10 @@
         </button>
       </div>
       <div id="voice-status" class="status-message"></div>
+      <label for="model-select" class="field-label">Model</label>
+      <select id="model-select" disabled>
+        <option value="eleven_flash_v2_5">Eleven Flash v2.5</option>
+      </select>
     </section>
 
     <section class="section playback-section">
@@ -89,6 +93,7 @@
         <input type="checkbox" class="switch" id="auto-continue-checkbox" checked>
       </label>
       <button id="show-player-btn" class="link-btn">Show player on this page</button>
+      <button id="shortcuts-btn" class="link-btn">Keyboard shortcuts</button>
     </section>
   </div>
   <script src="../../dist/popup.js"></script>

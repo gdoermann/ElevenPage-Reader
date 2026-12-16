@@ -16,7 +16,8 @@ import {
   splitIntoSentences,
   splitIntoWords,
   getTextContent,
-  escapeHtml
+  escapeHtml,
+  paragraphIndexAt
 } from '../../src/content/text-parser.js';
 
 /**
@@ -292,6 +293,12 @@ describe('skip rules', () => {
     expect(texts('<p>(See https://example.com/docs)</p>')).toEqual(['(See example.com)']);
   });
 
+  it('keeps every word of a sentence that names a host', () => {
+    const [paragraph] = parse('<p>Open https://speaker:demo@example.org/path now. See example.com for maps.</p>');
+
+    expect(splitIntoSentences(paragraph.text)).toEqual(['Open example.org now.', 'See example.com for maps.']);
+  });
+
   it('drops a citation that follows hidden text after a sentence end', () => {
     expect(texts('<p>Claim.<span aria-hidden="true">icon</span>[1] Next.</p>')).toEqual(['Claim. Next.']);
   });
@@ -317,5 +324,38 @@ describe('skip rules', () => {
     const at = positions[text.indexOf('It')];
 
     expect(at.node.data.slice(at.offset, at.offset + 2)).toBe('It');
+  });
+});
+
+describe('paragraphIndexAt', () => {
+  const doc = new JSDOM(`<body>
+    <p id="a">First paragraph text.</p>
+    <div id="gap"><img id="pic" alt=""></div>
+    <p id="b">Second <b id="bold">bold</b> paragraph.</p>
+    <footer id="after">tail</footer>
+  </body>`).window.document;
+  const { paragraphs } = parsePageContent(doc);
+
+  it('finds the paragraph that contains the clicked node', () => {
+    expect(paragraphIndexAt(paragraphs, doc.getElementById('bold'))).toBe(1);
+    expect(paragraphIndexAt(paragraphs, doc.getElementById('a').firstChild)).toBe(0);
+  });
+
+  it('uses the next paragraph when the click is between paragraphs', () => {
+    expect(paragraphIndexAt(paragraphs, doc.getElementById('pic'))).toBe(1);
+  });
+
+  it('uses the last paragraph when the click is after all of them', () => {
+    expect(paragraphIndexAt(paragraphs, doc.getElementById('after'))).toBe(1);
+  });
+
+  it('starts at the first paragraph when no target is known', () => {
+    expect(paragraphIndexAt(paragraphs, null)).toBe(0);
+  });
+});
+
+describe('splitIntoSentences keeps every word', () => {
+  it('does not split inside decimals', () => {
+    expect(splitIntoSentences('The price is 3.14 today. It went up.')).toEqual(['The price is 3.14 today.', 'It went up.']);
   });
 });

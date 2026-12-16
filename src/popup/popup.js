@@ -1,7 +1,7 @@
 // ElevenPage Reader - Popup UI
 // Extension popup for settings and controls
 
-import { MessageType, PlaybackStatus, STORAGE_KEYS } from '../shared/constants.js';
+import { MessageType, PlaybackStatus, STORAGE_KEYS, DEFAULTS } from '../shared/constants.js';
 
 /**
  * PopupController - Manages popup UI state and interactions
@@ -37,6 +37,7 @@ class PopupController {
       apiKeyForm: document.getElementById('api-key-form'),
       changeApiKey: document.getElementById('change-api-key'),
       voiceSelect: document.getElementById('voice-select'),
+      modelSelect: document.getElementById('model-select'),
       refreshVoices: document.getElementById('refresh-voices'),
       voiceStatus: document.getElementById('voice-status'),
       playPauseBtn: document.getElementById('play-pause-btn'),
@@ -51,7 +52,8 @@ class PopupController {
       statusText: document.querySelector('.status-text'),
       autoStartCheckbox: document.getElementById('auto-start-checkbox'),
       autoContinueCheckbox: document.getElementById('auto-continue-checkbox'),
-      showPlayerBtn: document.getElementById('show-player-btn')
+      showPlayerBtn: document.getElementById('show-player-btn'),
+      shortcutsBtn: document.getElementById('shortcuts-btn')
     };
   }
 
@@ -71,6 +73,9 @@ class PopupController {
     // Voice events
     this.elements.refreshVoices.addEventListener('click', () => this.loadVoices());
     this.elements.voiceSelect.addEventListener('change', () => this.selectVoice());
+    this.elements.modelSelect.addEventListener('change', () => {
+      chrome.storage.local.set({ [STORAGE_KEYS.SELECTED_MODEL_ID]: this.elements.modelSelect.value });
+    });
 
     // Playback events
     this.elements.playPauseBtn.addEventListener('click', () => this.togglePlayPause());
@@ -85,6 +90,7 @@ class PopupController {
 
     // Show player button
     this.elements.showPlayerBtn.addEventListener('click', () => this.showPlayer());
+    this.elements.shortcutsBtn.addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
   }
 
   /**
@@ -111,6 +117,8 @@ class PopupController {
         this.setKeySaved(true);
 
         // Enable voice selection and load voices
+        // Not awaited: a slow model list must not hold up the other settings
+        this.loadModels();
         await this.loadVoices();
       }
 
@@ -209,7 +217,8 @@ class PopupController {
         this.elements.toggleKeyVisibility.setAttribute('aria-pressed', 'false');
         this.setKeySaved(true);
 
-        // Load voices with new key
+        // Load voices and models with new key
+        this.loadModels();
         await this.loadVoices();
       } else {
         this.showStatus(this.elements.apiKeyStatus, response.error || 'Failed to save API key', 'error');
@@ -243,6 +252,44 @@ class PopupController {
     } catch (error) {
       this.showStatus(this.elements.voiceStatus, 'Error loading voices', 'error');
     }
+  }
+
+  /**
+   * Fill the model dropdown. The saved model always stays visible and
+   * selected, even when the list fails to load or no longer offers it.
+   */
+  async loadModels() {
+    // A newer call (after a key change) replaces this one's results
+    const request = this.modelRequest = (this.modelRequest ?? 0) + 1;
+    const select = this.elements.modelSelect;
+    select.disabled = true;
+    let stored;
+    try {
+      stored = await chrome.storage.local.get([STORAGE_KEYS.SELECTED_MODEL_ID]);
+    } catch (error) {
+      console.warn('ElevenPage Reader: could not read the saved model', error);
+      return;
+    }
+    if (request !== this.modelRequest) return;
+    const savedId = stored[STORAGE_KEYS.SELECTED_MODEL_ID] || DEFAULTS[STORAGE_KEYS.SELECTED_MODEL_ID];
+    const option = (value, label) => {
+      const element = document.createElement('option');
+      element.value = value;
+      element.textContent = label || value;
+      return element;
+    };
+    select.replaceChildren(option(savedId));
+    select.value = savedId;
+
+    const response = await this.sendMessage(MessageType.GET_MODELS, {}).catch(() => null);
+    if (request !== this.modelRequest || !response?.success) return;
+    const models = response.models.map(({ model_id, name }) => option(model_id, name));
+    if (!response.models.some(({ model_id }) => model_id === savedId)) {
+      models.push(option(savedId));
+    }
+    select.replaceChildren(...models);
+    select.value = savedId;
+    select.disabled = false;
   }
 
   /**

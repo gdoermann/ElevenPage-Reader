@@ -19,6 +19,7 @@ export const MessageType = {
   // State queries
   GET_STATE: 'getState',
   GET_VOICES: 'getVoices',
+  GET_MODELS: 'getModels',
 
   // Settings
   SET_API_KEY: 'setApiKey',
@@ -56,6 +57,7 @@ export const PlaybackStatus = {
 export const STORAGE_KEYS = {
   API_KEY: 'apiKey',
   SELECTED_VOICE_ID: 'selectedVoiceId',
+  SELECTED_MODEL_ID: 'selectedModelId',
   PLAYBACK_SPEED: 'playbackSpeed',
   CACHED_VOICES: 'cachedVoices',
   VOICES_CACHED_AT: 'voicesCachedAt',
@@ -67,6 +69,8 @@ export const STORAGE_KEYS = {
  * Default values for settings
  */
 export const DEFAULTS = {
+  // Flash costs half the credits of Multilingual v2 and starts faster
+  [STORAGE_KEYS.SELECTED_MODEL_ID]: 'eleven_flash_v2_5',
   [STORAGE_KEYS.PLAYBACK_SPEED]: 1.0,
   [STORAGE_KEYS.AUTO_CONTINUE]: true,
   [STORAGE_KEYS.AUTO_START]: true

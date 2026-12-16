@@ -290,5 +290,20 @@ describe('Paragraph Buttons Module - Property Tests', () => {
         parsed.paragraphs[1].sentences.map(s => s.text).join(' ')
       );
     });
+
+    it('sends the whole paragraph text, the same text the page reader sends', async () => {
+      const { dom, document: doc } = createDocument(['The price is 3.14 today.']);
+      setupGlobals(dom, doc);
+
+      const parsed = parsePageContent(doc);
+      injectButtons(parsed.paragraphs);
+      const [button] = getButtons();
+
+      hover(dom, parsed.paragraphs[0].element);
+      button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(global.chrome.runtime.sendMessage.mock.calls[0][0].payload.text).toBe('The price is 3.14 today.');
+    });
   });
 });
