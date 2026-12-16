@@ -2493,6 +2493,27 @@ describe('SEEK by 10 seconds', () => {
 });
 
 describe('keyboard commands', () => {
+  const realFetch = globalThis.fetch;
+  const spoken = [];
+
+  beforeEach(() => {
+    spoken.length = 0;
+    globalThis.fetch = vi.fn(async (url, init) => {
+      spoken.push(JSON.parse(init.body).text);
+      return {
+        ok: true,
+        text: async () => JSON.stringify({
+          audio_base64: 'QUJD',
+          alignment: { characters: ['a'], character_start_times_seconds: [0], character_end_times_seconds: [0.1] }
+        })
+      };
+    });
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
   async function stateWith(status) {
     await serviceWorkerModule.handleStop();
     mockStorage.set('apiKey', 'test-key');
@@ -2564,6 +2585,8 @@ describe('keyboard commands', () => {
     await serviceWorkerModule.updatePlaybackState({ currentTime: 1 });
     await serviceWorkerModule.handleCommand('previous-paragraph');
     expect(tabMessages).toContainEqual({ tabId: 4, message: expect.objectContaining({ type: 'getNextParagraph', paragraphIndex: 0 }) });
+    expect(spoken).toEqual(['Paragraph 2 text', 'Paragraph 0 text']);
+    expect(serviceWorkerModule.getPlaybackState().status).toBe('playing');
   });
 
   it('next and previous do nothing when idle', async () => {
