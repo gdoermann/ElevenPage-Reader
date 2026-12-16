@@ -1,6 +1,6 @@
 {
   "name": "elevenpage-reader",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Chrome Extension that converts web pages to audio using ElevenLabs AI voices",
   "type": "module",
   "scripts": {
