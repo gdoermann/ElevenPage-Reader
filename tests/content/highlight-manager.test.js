@@ -67,6 +67,21 @@ describe('HighlightManager', () => {
     expect(highlighted(WORD_HIGHLIGHT_NAME)).toEqual(['tier']);
   });
 
+  it('highlights a table row without the rows before it', () => {
+    const { highlightManager, parsedContent } = setup(
+      '<table><thead><tr><th>Item</th><th>Price</th></tr></thead><tbody><tr><td>Apple</td><td>Five</td></tr><tr><td>Pear</td><td>Six</td></tr></tbody></table>'
+    );
+    expect(parsedContent.paragraphs[0].sentences.map(s => s.text)).toEqual(['Item: Apple; Price: Five.', 'Item: Pear; Price: Six.']);
+
+    highlightManager.highlightSentence(0, 1);
+
+    const ranges = highlighted(SENTENCE_HIGHLIGHT_NAME).join('|');
+    expect(ranges).toContain('Pear');
+    expect(ranges).toContain('Six');
+    expect(ranges).not.toContain('Apple');
+    expect(ranges).not.toContain('Five');
+  });
+
   it('keeps exactly one word and one sentence highlighted', () => {
     const { highlightManager } = setup('<p>One two. Three four.</p>');
 

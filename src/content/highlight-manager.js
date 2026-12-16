@@ -3,7 +3,7 @@
 // Highlights are CSS Custom Highlight API ranges: the page DOM is never
 // modified, so editors such as ProseMirror never see a change to save.
 
-import { buildTextIndex, rangeFromIndex, rangeForElement } from './text-parser.js';
+import { buildTextIndex, rangesFromIndex, rangeForElement } from './text-parser.js';
 
 /**
  * Highlight registry name for the sentence being read (styled with ::highlight())
@@ -15,11 +15,11 @@ const SENTENCE_HIGHLIGHT_NAME = 'elevenlabs-sentence';
  */
 const WORD_HIGHLIGHT_NAME = 'elevenlabs-word';
 
-function setHighlight(name, range) {
+function setHighlight(name, ranges) {
   const registry = globalThis.CSS && globalThis.CSS.highlights;
   if (!registry || typeof globalThis.Highlight !== 'function') return;
-  if (range) {
-    registry.set(name, new globalThis.Highlight(range));
+  if (ranges.length > 0) {
+    registry.set(name, new globalThis.Highlight(...ranges));
   } else {
     registry.delete(name);
   }
@@ -72,12 +72,13 @@ class HighlightManager {
     const sentence = this._sentence(paragraphIndex, sentenceIndex);
     if (!sentence) return;
 
-    const range = this._range(paragraphIndex, sentence.startIndex, sentence.endIndex);
-    setHighlight(SENTENCE_HIGHLIGHT_NAME, range);
+    const ranges = this._ranges(paragraphIndex, sentence.startIndex, sentence.endIndex);
+    setHighlight(SENTENCE_HIGHLIGHT_NAME, ranges);
     this.currentParagraphIndex = paragraphIndex;
     this.currentSentenceIndex = sentenceIndex;
 
-    if (range) this._scrollIntoViewIfNeeded(range);
+    // The last range is the row being read, not a header far above it
+    if (ranges.length > 0) this._scrollIntoViewIfNeeded(ranges.at(-1));
   }
 
   /**
@@ -92,7 +93,7 @@ class HighlightManager {
     if (!word) return;
 
     const start = sentence.startIndex + word.charStartIndex;
-    setHighlight(WORD_HIGHLIGHT_NAME, this._range(paragraphIndex, start, start + word.text.length));
+    setHighlight(WORD_HIGHLIGHT_NAME, this._ranges(paragraphIndex, start, start + word.text.length));
     this.currentWordIndex = wordIndex;
 
     if (paragraphIndex !== this.currentParagraphIndex ||
@@ -230,11 +231,11 @@ class HighlightManager {
   }
 
   /**
-   * Builds a range for characters [start, end) of a paragraph's text, or
-   * null when the page text no longer matches what was parsed
+   * Builds the ranges for characters [start, end) of a paragraph's text, or
+   * none when the page text no longer matches what was parsed
    * @private
    */
-  _range(paragraphIndex, start, end) {
+  _ranges(paragraphIndex, start, end) {
     const paragraph = this.parsedContent.paragraphs[paragraphIndex];
     const stale = this.textIndexParagraph !== paragraphIndex ||
       !this.textIndex ||
@@ -246,9 +247,9 @@ class HighlightManager {
       this.textIndexParagraph = paragraphIndex;
     }
     if (paragraph.text !== undefined && this.textIndex.text !== paragraph.text) {
-      return null;
+      return [];
     }
-    return rangeFromIndex(this.textIndex, start, end);
+    return rangesFromIndex(this.textIndex, start, end);
   }
 
   /**

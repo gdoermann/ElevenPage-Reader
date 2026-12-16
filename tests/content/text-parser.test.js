@@ -432,14 +432,72 @@ describe('tables and loose text', () => {
     expect(rangeFromIndex(index, cell, cell + 20).toString()).toBe('One workflow per CRM');
   });
 
-  it('reads the whole table when a selection touches it', () => {
-    const page = doc(`<main><p>Before.</p>${table}</main>`);
+  const fruit = '<table><thead><tr><th>Item</th><th>Price</th></tr></thead><tbody><tr><td>Apple</td><td>Five</td></tr><tr><td>Pear</td><td>Six</td></tr></tbody></table>';
+  const select = (page, startNode, startOffset, endNode, endOffset) => {
     const range = page.createRange();
-    range.setStart(page.querySelector('p').firstChild, 0);
-    range.setEnd(page.querySelector('tbody td').firstChild, 2);
+    range.setStart(startNode, startOffset);
+    range.setEnd(endNode, endOffset);
+    return parseRange(page, range).paragraphs.map(p => p.text);
+  };
+  const cellText = (page, text) => [...page.querySelectorAll('td, th')].find(c => c.textContent === text).firstChild;
 
-    const texts = parseRange(page, range).paragraphs.map(p => p.text);
-    expect(texts[0]).toBe('Before.');
-    expect(texts[1]).toMatch(/^Option: A\. One workflow/);
+  it('reads only the selected part of a table cell', () => {
+    const page = doc(`<main>${fruit}</main>`);
+    const apple = cellText(page, 'Apple');
+
+    expect(select(page, apple, 1, apple, 4)).toEqual(['ppl.']);
+  });
+
+  it('reads only the selected cells of a table, without unselected headers', () => {
+    const page = doc(`<main><p>Before.</p>${fruit}</main>`);
+
+    expect(select(page, cellText(page, 'Five'), 0, cellText(page, 'Pear'), 4)).toEqual(['Five. Pear.']);
+    expect(select(page, page.querySelector('p').firstChild, 0, cellText(page, 'Apple'), 5))
+      .toEqual(['Before.', 'Item: Apple.']);
+  });
+
+  it('skips loose text that sits beside paragraphs, and never reads outside the main content', () => {
+    expect(parse('<main><p>First paragraph.</p>Then direct text.<p>Last paragraph.</p></main>'))
+      .toEqual(['First paragraph.', 'Last paragraph.']);
+    expect(parse('<div>Outside text goes here</div><main><span>Only loose text here</span></main>'))
+      .toEqual(['Only loose text here']);
+  });
+
+  it('skips hidden table rows, tables in menus, and hidden cards', () => {
+    const hiddenRow = '<table><tr><th>Item</th></tr><tr aria-hidden="true"><td>Private</td></tr><tr><td>Public</td></tr></table>';
+    const menuTable = '<div role="menu"><table><tr><td>Open file</td><td>Save file</td></tr></table></div>';
+    const hiddenCards = `<div hidden>${card('1', 'Hidden by attribute', 'not shown')}</div><div style="display:none">${card('2', 'Hidden by style', 'not shown')}</div>`;
+
+    expect(parse(`<main>${hiddenRow}${menuTable}${hiddenCards}<p>Shown.</p></main>`)).toEqual(['Item: Public.', 'Shown.']);
+  });
+
+  it('keeps the prose of an editor block that holds a table', () => {
+    const block = (inner) => `<main><div data-node-view-content="">Before text. ${inner} After text.</div></main>`;
+
+    expect(parse(block(fruit))).toEqual(['Before text. After text.', 'Item: Apple; Price: Five. Item: Pear; Price: Six.']);
+    expect(parse(block(fruit.replace('<table>', '<table aria-hidden="true">')))).toEqual(['Before text. After text.']);
+  });
+
+  it('names cells by the right header when cells span rows or columns', () => {
+    const rowSpan = '<table><tr><th>Group</th><th>Price</th></tr><tr><td rowspan="2">Fruit</td><td>Five</td></tr><tr><td>Six</td></tr></table>';
+    const twoLevel = '<table><thead><tr><th rowspan="2">Item</th><th colspan="2">Price</th></tr><tr><th>Net</th><th>Gross</th></tr></thead><tbody><tr><td>Apple</td><td>1</td><td>2</td></tr></tbody></table>';
+
+    expect(parse(`<main>${rowSpan}${twoLevel}</main>`)).toEqual([
+      'Group: Fruit; Price: Five. Price: Six.',
+      'Item: Apple; Net: 1; Gross: 2.'
+    ]);
+  });
+
+  it('keeps words apart at line breaks and together across inline blocks', () => {
+    const cell = '<table><tr><td>Left<br>Right</td></tr></table>';
+    const money = '<div><span style="display:block">Savings</span><span><span style="display:inline-block">$</span><span style="display:inline-block">100</span> in total</span></div>';
+
+    expect(parse(`<main>${cell}${money}</main>`)).toEqual(['Left Right.', 'Savings. $100 in total']);
+  });
+
+  it('parses a table with a very long cell', () => {
+    const long = 'word '.repeat(40000);
+
+    expect(parse(`<main><table><tr><td>${long}</td></tr></table><p>After.</p></main>`)[1]).toBe('After.');
   });
 });
