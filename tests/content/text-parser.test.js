@@ -246,3 +246,9 @@ describe('parseRange', () => {
     expect(parseRange(doc, range).paragraphs.map(p => p.text)).toEqual(['words here']);
   });
 });
+
+describe('splitIntoSentences keeps every word', () => {
+  it('does not split inside decimals', () => {
+    expect(splitIntoSentences('The price is 3.14 today. It went up.')).toEqual(['The price is 3.14 today.', 'It went up.']);
+  });
+});
