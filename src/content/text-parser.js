@@ -209,7 +209,7 @@ function buildTextIndex(range) {
 // Noise when read aloud: citation markers such as [1], [2, 3] or
 // [citation needed], and the scheme and path of web addresses. A URL ends
 // where URL characters end, and a trailing period stays with the sentence.
-const UNSPOKEN = /\[(?:\d+(?:\s*[,\u2013-]\s*\d+)*|citation needed)\]|\b(?:https?:\/\/|www\.)[\w\-.~:/?#@!$&'*+,;=%]*[\w\-~/#=&%]/gi;
+const UNSPOKEN = /\[(?:\d+(?:\s*[,\u2013-]\s*\d+)*|citation needed)\]|\b(?:https?:\/\/|www\.)[\w\-.~:/?#@!$&'()*+,;=%]*[\w\-~/#=&%]/gi;
 const URL_HOST = /^(?:https?:\/\/)?(?:[^@/?#]*@)?(?:www\.)?([^/?#:@]+)/i;
 // A bracketed number is a citation only where citations appear: in a
 // superscript, right after punctuation, or right after another citation.
@@ -230,7 +230,9 @@ function dropUnspoken(text, positions) {
     const isBracket = match[0][0] === '[';
     if (isBracket && !/citation needed/i.test(match[0])) {
       const inSuperscript = positions[match.index].node.parentElement?.closest('sup');
-      const citable = inSuperscript || AFTER_CITABLE.test(text[match.index - 1] ?? '') || match.index === citationEnd;
+      // Look past a space the index inserted for hidden or skipped text
+      const before = text.slice(0, match.index).trimEnd();
+      const citable = inSuperscript || AFTER_CITABLE.test(before.at(-1) ?? '') || before.length === citationEnd;
       if (!citable) continue;
     }
     if (isBracket) citationEnd = match.index + match[0].length;

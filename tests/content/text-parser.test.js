@@ -287,6 +287,15 @@ describe('skip rules', () => {
     expect(texts('<p>Open https://speaker:demo@example.org/path now.</p>')).toEqual(['Open example.org now.']);
   });
 
+  it('never speaks any part of URL credentials, even with punctuation in them', () => {
+    expect(texts('<p>Open https://reader:abc(def)@localhost/path now.</p>')).toEqual(['Open localhost now.']);
+    expect(texts('<p>(See https://example.com/docs)</p>')).toEqual(['(See example.com)']);
+  });
+
+  it('drops a citation that follows hidden text after a sentence end', () => {
+    expect(texts('<p>Claim.<span aria-hidden="true">icon</span>[1] Next.</p>')).toEqual(['Claim. Next.']);
+  });
+
   it('skips code and navigation inside a paragraph, keeping words apart', () => {
     expect(texts('<div data-node-view-content>Before<pre>code</pre>After <nav>Home</nav>end.</div>'))
       .toEqual(['Before After end.']);
