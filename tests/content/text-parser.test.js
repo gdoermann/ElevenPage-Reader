@@ -396,6 +396,12 @@ describe('tables and loose text', () => {
     ]);
   });
 
+  it('marks tables and card groups so they can be summarized', () => {
+    const html = `<main><p>Intro.</p>${card('2', 'CRMs on the new flow', 'Still on the old path')}${table}</main>`;
+
+    expect(parsePageContent(doc(html)).paragraphs.map(p => p.kind)).toEqual([undefined, 'group', 'table']);
+  });
+
   it('reads a table without headers cell by cell, row by row', () => {
     const html = '<main><table><tr><td>Red</td><td>Stop</td></tr><tr><td>Green</td><td>Go</td></tr></table></main>';
 

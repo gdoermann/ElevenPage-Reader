@@ -4,6 +4,7 @@
 import { MessageType, PlaybackStatus, STORAGE_KEYS, DEFAULTS } from '../shared/constants.js';
 import { textToSpeech, getVoices, getModels } from '../../lib/elevenlabs-api.js';
 import { createAudioCache, audioCacheKey } from '../../lib/audio-cache.js';
+import { createSectionTranscriber } from './section-transcripts.js';
 
 /**
  * Early threshold in seconds for skip previous behavior
@@ -135,7 +136,7 @@ async function initiatePreload(currentParagraphIndex) {
     }
 
     // Start preloading audio
-    preloadState.pendingRequest = preloadAudio(response.text, nextIndex, tabId);
+    preloadState.pendingRequest = preloadAudio(response.text, nextIndex, tabId, response.section);
     await preloadState.pendingRequest;
 
   } catch (error) {
@@ -147,6 +148,13 @@ async function initiatePreload(currentParagraphIndex) {
 }
 
 let audioCache = createAudioCache();
+
+const sectionTranscriber = createSectionTranscriber({
+  storage: {
+    get: (keys) => new Promise(resolve => chrome.storage.local.get(keys, resolve)),
+    set: (items) => new Promise(resolve => chrome.storage.local.set(items, resolve))
+  }
+});
 
 // Longest a cache lookup may delay playback; a slow or stuck database counts as a miss
 const CACHE_READ_TIMEOUT_MS = 300;
@@ -169,16 +177,26 @@ async function canPersistAudioFor(tabId) {
 /**
  * Speech for a paragraph, from the audio cache when this text was already
  * generated with the same voice and model. Storing a new clip runs in the
- * background so playback never waits on the database.
+ * background so playback never waits on the database. A table or card
+ * group is first rewritten as a spoken summary when an AI key is saved; its
+ * alignment is then marked `sectionSummary` because it no longer matches
+ * the page text word for word.
  * @param {string} apiKey
  * @param {string} text
  * @param {string} voiceId
- * @param {{signal?: AbortSignal, tabId?: number}} [options]
+ * @param {{signal?: AbortSignal, tabId?: number, section?: {kind: string, context?: string}}} [options]
  * @returns {Promise<{audioBase64: string, alignment: Object}>}
  */
-async function speak(apiKey, text, voiceId, { signal, tabId } = {}) {
+async function speak(apiKey, text, voiceId, { signal, tabId, section } = {}) {
   const modelId = (await getFromStorage(STORAGE_KEYS.SELECTED_MODEL_ID)) || DEFAULTS[STORAGE_KEYS.SELECTED_MODEL_ID];
-  const cache = (await canPersistAudioFor(tabId)) ? audioCache : null;
+  const persist = await canPersistAudioFor(tabId);
+  const spoken = await sectionTranscriber.spokenText(text, section, { signal, persist });
+  if (spoken.transcribed) {
+    const response = await speak(apiKey, spoken.text, voiceId, { signal, tabId });
+    return { ...response, alignment: { ...response.alignment, sectionSummary: true } };
+  }
+
+  const cache = persist ? audioCache : null;
   const key = audioCacheKey({ text, voiceId, modelId });
   if (cache) {
     const cached = await Promise.race([
@@ -200,7 +218,7 @@ async function speak(apiKey, text, voiceId, { signal, tabId } = {}) {
  * @param {string} text - Paragraph text
  * @param {number} paragraphIndex - Paragraph index
  */
-async function preloadAudio(text, paragraphIndex, tabId = audioContext.tabId) {
+async function preloadAudio(text, paragraphIndex, tabId = audioContext.tabId, section = undefined) {
   // Only the preload that owns the current controller may fill or clear it
   const controller = preloadState.abortController;
   const isCurrent = () => preloadState.abortController === controller && preloadState.paragraphIndex === paragraphIndex;
@@ -214,7 +232,8 @@ async function preloadAudio(text, paragraphIndex, tabId = audioContext.tabId) {
   try {
     const response = await speak(apiKey, text, voiceId, {
       signal: controller?.signal,
-      tabId
+      tabId,
+      section
     });
 
     // Store in preload cache (only if still relevant)
@@ -440,7 +459,7 @@ function getCurrentPlaybackState() {
  * @returns {Promise<Object>}
  */
 async function handlePlay(payload) {
-  const { tabId, text, paragraphIndex = 0, from, selectionText } = payload;
+  const { tabId, text, paragraphIndex = 0, from, selectionText, section } = payload;
 
   // Check if already playing
   if (playbackState.status === PlaybackStatus.PLAYING) {
@@ -522,7 +541,7 @@ async function handlePlay(payload) {
 
   try {
     // Request TTS from ElevenLabs API
-    const response = await speak(apiKey, text, voiceId, { signal, tabId });
+    const response = await speak(apiKey, text, voiceId, { signal, tabId, section });
 
     // A newer play or stop request took over while audio was generating
     if (generation !== playbackGeneration) {
@@ -1050,6 +1069,7 @@ async function requestAndPlayParagraph(paragraphIndex) {
     return handlePlay({
       tabId,
       text: response.text,
+      section: response.section,
       paragraphIndex
     });
   } catch (error) {
@@ -1095,6 +1115,7 @@ async function requestNextParagraph(paragraphIndex) {
       await handlePlay({
         tabId,
         text: response.text,
+        section: response.section,
         paragraphIndex: response.paragraphIndex
       });
     } else {

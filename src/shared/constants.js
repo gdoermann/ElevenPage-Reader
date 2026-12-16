@@ -62,7 +62,19 @@ export const STORAGE_KEYS = {
   CACHED_VOICES: 'cachedVoices',
   VOICES_CACHED_AT: 'voicesCachedAt',
   AUTO_CONTINUE: 'autoContinue',
-  AUTO_START: 'autoStart'
+  AUTO_START: 'autoStart',
+  // Optional AI summaries of tables and card groups
+  AI_PROVIDER: 'aiProvider',
+  AI_API_KEY: 'aiApiKey',
+  AI_MODEL: 'aiModel'
+};
+
+/**
+ * Model used for section summaries when the user has not chosen one
+ */
+export const AI_DEFAULT_MODELS = {
+  anthropic: 'claude-opus-5-5',
+  openai: 'gpt-5-mini'
 };
 
 /**

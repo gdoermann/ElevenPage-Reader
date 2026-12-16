@@ -399,7 +399,7 @@ function getTextContent(element) {
 function parsePageContent(doc = document) {
   const units = readableUnits(doc).filter(unit => !shouldExcludeElement(unit.element));
   const paragraphs = units
-    .map(unit => makeParagraph(unit.element, rangeForElement(unit.element), unit.indexer, unit.minWords))
+    .map(unit => makeParagraph(unit.element, rangeForElement(unit.element), unit.indexer, unit.minWords, unit.kind))
     .filter(Boolean);
 
   return { paragraphs };
@@ -424,7 +424,7 @@ function parseRange(doc, range) {
   }
 
   const paragraphs = units
-    .map(unit => makeParagraph(unit.element, clipRange(rangeForElement(unit.element), range), unit.indexer))
+    .map(unit => makeParagraph(unit.element, clipRange(rangeForElement(unit.element), range), unit.indexer, 1, unit.kind))
     .filter(Boolean);
 
   return { paragraphs };
@@ -450,7 +450,7 @@ function clipRange(inner, outer) {
  * Everything on the page that is read as one paragraph, in document order:
  * text blocks, data tables, and loose text such as metric cards
  * @param {Document} doc
- * @returns {Array<{element: Element, indexer?: Function, minWords?: number}>}
+ * @returns {Array<{element: Element, indexer?: Function, kind?: string, minWords?: number}>}
  */
 function readableUnits(doc) {
   const view = doc.defaultView;
@@ -463,10 +463,12 @@ function readableUnits(doc) {
     })),
     ...dataTables(doc, view, rendered).map(table => ({
       element: table,
+      kind: 'table',
       indexer: range => buildTableIndex(table, range)
     })),
     ...looseRegions(doc, view, rendered).map(element => ({
       element,
+      kind: 'group',
       indexer: range => buildTextIndex(range, { within: element, skip: CONTROL_SELECTOR, breakBetweenBlocks: true, visibleOnly: true }),
       minWords: MIN_LOOSE_WORDS
     }))
@@ -712,9 +714,11 @@ function rangesFromIndex(index, start, end) {
  * @param {Range} range
  * @param {Function} [indexer] - builds the text index for the range
  * @param {number} [minWords] - fewer words than this read as nothing
+ * @param {'table'|'group'} [kind] - set for sections that are not prose:
+ *   a data table, or a group of short lines such as metric cards
  * @returns {Paragraph|null} null when the range holds no readable text
  */
-function makeParagraph(element, range, indexer = buildTextIndex, minWords = 1) {
+function makeParagraph(element, range, indexer = buildTextIndex, minWords = 1, kind = undefined) {
   const { text } = indexer(range);
   if (!text || splitIntoWords(text).length < minWords) {
     return null;
@@ -724,7 +728,8 @@ function makeParagraph(element, range, indexer = buildTextIndex, minWords = 1) {
     range,
     text,
     sentences: parseSentences(text),
-    buildIndex: () => indexer(range)
+    buildIndex: () => indexer(range),
+    ...(kind && { kind })
   };
 }
 
