@@ -1,8 +1,8 @@
 // ElevenPage Reader - Service Worker
 // Handles ElevenLabs API communication, audio management, and global state
 
-import { MessageType, PlaybackStatus, STORAGE_KEYS } from '../shared/constants.js';
-import { textToSpeech, getVoices, DEFAULT_MODEL_ID } from '../../lib/elevenlabs-api.js';
+import { MessageType, PlaybackStatus, STORAGE_KEYS, DEFAULTS } from '../shared/constants.js';
+import { textToSpeech, getVoices, getModels } from '../../lib/elevenlabs-api.js';
 import { createAudioCache, audioCacheKey } from '../../lib/audio-cache.js';
 
 /**
@@ -177,8 +177,9 @@ async function canPersistAudioFor(tabId) {
  * @returns {Promise<{audioBase64: string, alignment: Object}>}
  */
 async function speak(apiKey, text, voiceId, { signal, tabId } = {}) {
+  const modelId = (await getFromStorage(STORAGE_KEYS.SELECTED_MODEL_ID)) || DEFAULTS[STORAGE_KEYS.SELECTED_MODEL_ID];
   const cache = (await canPersistAudioFor(tabId)) ? audioCache : null;
-  const key = audioCacheKey({ text, voiceId, modelId: DEFAULT_MODEL_ID });
+  const key = audioCacheKey({ text, voiceId, modelId });
   if (cache) {
     const cached = await Promise.race([
       cache.get(key),
@@ -189,7 +190,7 @@ async function speak(apiKey, text, voiceId, { signal, tabId } = {}) {
     if (cached) return cached;
   }
 
-  const response = await textToSpeech(apiKey, text, voiceId, { signal });
+  const response = await textToSpeech(apiKey, text, voiceId, { signal, modelId });
   cache?.put(key, response);
   return response;
 }
@@ -756,6 +757,22 @@ async function handleGetVoices() {
 }
 
 /**
+ * Handle GET_MODELS message
+ * @returns {Promise<Object>}
+ */
+async function handleGetModels() {
+  const apiKey = await getFromStorage(STORAGE_KEYS.API_KEY);
+  if (!apiKey) {
+    return { success: false, error: 'API key not configured' };
+  }
+  try {
+    return { success: true, models: await getModels(apiKey) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+/**
  * Handle SET_API_KEY message
  * @param {Object} payload - API key payload
  * @param {string} payload.apiKey - The API key to save
@@ -1304,6 +1321,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       case MessageType.GET_VOICES:
         return handleGetVoices();
+
+      case MessageType.GET_MODELS:
+        return handleGetModels();
 
       case MessageType.SET_API_KEY:
         return handleSetApiKey(message.payload);
