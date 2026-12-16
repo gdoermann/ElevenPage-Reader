@@ -2,7 +2,8 @@
 // Handles ElevenLabs API communication, audio management, and global state
 
 import { MessageType, PlaybackStatus, STORAGE_KEYS } from '../shared/constants.js';
-import { textToSpeech, getVoices } from '../../lib/elevenlabs-api.js';
+import { textToSpeech, getVoices, DEFAULT_MODEL_ID } from '../../lib/elevenlabs-api.js';
+import { createAudioCache, audioCacheKey } from '../../lib/audio-cache.js';
 
 /**
  * Early threshold in seconds for skip previous behavior
@@ -136,6 +137,27 @@ async function initiatePreload(currentParagraphIndex) {
   }
 }
 
+const audioCache = createAudioCache();
+
+/**
+ * Speech for a paragraph, from the audio cache when this text was already
+ * generated with the same voice and model.
+ * @param {string} apiKey
+ * @param {string} text
+ * @param {string} voiceId
+ * @param {{signal?: AbortSignal}} [options]
+ * @returns {Promise<{audioBase64: string, alignment: Object}>}
+ */
+async function speak(apiKey, text, voiceId, { signal } = {}) {
+  const key = audioCacheKey({ text, voiceId, modelId: DEFAULT_MODEL_ID });
+  const cached = await audioCache.get(key);
+  if (cached) return cached;
+
+  const response = await textToSpeech(apiKey, text, voiceId, { signal });
+  await audioCache.put(key, response);
+  return response;
+}
+
 /**
  * Preload audio for a paragraph
  * @param {string} text - Paragraph text
@@ -150,7 +172,7 @@ async function preloadAudio(text, paragraphIndex) {
   }
 
   try {
-    const response = await textToSpeech(apiKey, text, voiceId, {
+    const response = await speak(apiKey, text, voiceId, {
       signal: preloadState.abortController?.signal
     });
 
@@ -444,7 +466,7 @@ async function handlePlay(payload) {
 
   try {
     // Request TTS from ElevenLabs API
-    const response = await textToSpeech(apiKey, text, voiceId, { signal });
+    const response = await speak(apiKey, text, voiceId, { signal });
 
     // A newer play or stop request took over while audio was generating
     if (generation !== playbackGeneration) {

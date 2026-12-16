@@ -6,6 +6,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fc from 'fast-check';
+import 'fake-indexeddb/auto';
 
 // Mock Chrome APIs
 const mockStorage = new Map();
@@ -2482,5 +2483,51 @@ describe('SEEK by 10 seconds', () => {
     const result = await serviceWorkerModule.handleSeek({ delta: 10 });
 
     expect(result.success).toBe(false);
+  });
+});
+
+describe('audio cache in playback', () => {
+  const ttsRequests = [];
+
+  beforeEach(async () => {
+    await serviceWorkerModule.handleStop();
+    mockStorage.set('apiKey', 'test-key');
+    mockStorage.set('selectedVoiceId', 'voice-1');
+    ttsRequests.length = 0;
+    globalThis.fetch = vi.fn(async (url, init) => {
+      const { text } = JSON.parse(init.body);
+      ttsRequests.push(text);
+      const chars = [...text];
+      return {
+        ok: true,
+        text: async () => JSON.stringify({
+          audio_base64: 'QUJD',
+          alignment: {
+            characters: chars,
+            character_start_times_seconds: chars.map((_, i) => i * 0.1),
+            character_end_times_seconds: chars.map((_, i) => (i + 1) * 0.1)
+          }
+        })
+      };
+    });
+  });
+
+  it('plays a paragraph again without a second request', async () => {
+    const first = await serviceWorkerModule.handlePlay({ tabId: 3, text: 'Cached paragraph one.', paragraphIndex: 0 });
+    await serviceWorkerModule.handleStop();
+    const second = await serviceWorkerModule.handlePlay({ tabId: 3, text: 'Cached paragraph one.', paragraphIndex: 0 });
+
+    expect(first.success).toBe(true);
+    expect(second.success).toBe(true);
+    expect(ttsRequests.filter((t) => t === 'Cached paragraph one.')).toHaveLength(1);
+  });
+
+  it('requests again for a different voice', async () => {
+    await serviceWorkerModule.handlePlay({ tabId: 3, text: 'Voice specific text.', paragraphIndex: 0 });
+    await serviceWorkerModule.handleStop();
+    mockStorage.set('selectedVoiceId', 'voice-2');
+    await serviceWorkerModule.handlePlay({ tabId: 3, text: 'Voice specific text.', paragraphIndex: 0 });
+
+    expect(ttsRequests.filter((t) => t === 'Voice specific text.')).toHaveLength(2);
   });
 });
