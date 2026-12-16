@@ -174,7 +174,7 @@ function refreshParagraphs() {
  */
 async function playRange(range) {
   const selection = parseRange(document, range);
-  if (selection.paragraphs.length === 0) return;
+  if (selection.paragraphs.length === 0) return false;
 
   if (!contentState.highlightManager) {
     contentState.highlightManager = new HighlightManager();
@@ -200,6 +200,22 @@ async function playRange(range) {
     type: MessageType.JUMP_TO_PARAGRAPH,
     payload: { paragraphIndex: 0, text: selection.paragraphs[0].text }
   });
+  return true;
+}
+
+const collapseSpace = (text) => text.replace(/\s+/g, ' ').trim();
+
+/**
+ * Whether the live selection is the one Chrome reported for the menu click.
+ * Chrome may shorten or re-space selectionText, so a prefix match counts.
+ * @param {string} live
+ * @param {string} [reported]
+ */
+function isReportedSelection(live, reported) {
+  if (reported === undefined) return true;
+  const a = collapseSpace(live);
+  const b = collapseSpace(reported);
+  return a.startsWith(b) || b.startsWith(a);
 }
 
 /**
@@ -207,11 +223,12 @@ async function playRange(range) {
  * one, otherwise the page from its first paragraph.
  * @returns {Promise<Object>}
  */
-async function startReading({ from } = {}) {
+async function startReading({ from, selectionText } = {}) {
   const selection = window.getSelection();
-  if (from !== 'contextTarget' && selection && selection.rangeCount > 0 && selection.toString().trim()) {
-    await playRange(selection.getRangeAt(0).cloneRange());
-    return { success: true };
+  const live = selection && selection.rangeCount > 0 ? selection.toString() : '';
+  if (from !== 'contextTarget' && live.trim() && isReportedSelection(live, selectionText)) {
+    const played = await playRange(selection.getRangeAt(0).cloneRange());
+    return played ? { success: true } : { success: false, error: 'Nothing readable in the selection' };
   }
   // The menu's selection lives in a frame this script cannot read, or is gone:
   // never fall back to reading the page
@@ -226,11 +243,21 @@ async function startReading({ from } = {}) {
   if (paragraphs.length === 0) {
     return { success: false, error: 'No readable text on this page' };
   }
+  // A target from before a page change, or one the page replaced, no longer
+  // says where to start
+  if (from === 'contextTarget' && !lastContextTarget?.isConnected) {
+    return { success: false, error: 'Right-click the text to start from' };
+  }
   const paragraphIndex = from === 'contextTarget'
     ? paragraphIndexAt(paragraphs, lastContextTarget)
     : 0;
   contentState.floatingPlayer.show();
   contentState.floatingPlayer.open();
+  // Another tab may have reported its own count since this page last did
+  await sendMessage({
+    type: MessageType.SET_TOTAL_PARAGRAPHS,
+    payload: { totalParagraphs: paragraphs.length }
+  });
   // Not the jump's reply: an open popup answers every runtime message too,
   // and its reply can arrive first.
   sendMessage({

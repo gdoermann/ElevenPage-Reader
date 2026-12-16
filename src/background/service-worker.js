@@ -373,7 +373,7 @@ function getCurrentPlaybackState() {
  * @returns {Promise<Object>}
  */
 async function handlePlay(payload) {
-  const { tabId, text, paragraphIndex = 0, from } = payload;
+  const { tabId, text, paragraphIndex = 0, from, selectionText } = payload;
 
   // Check if already playing
   if (playbackState.status === PlaybackStatus.PLAYING) {
@@ -420,7 +420,7 @@ async function handlePlay(payload) {
   }
 
   if (!text || text.trim().length === 0) {
-    return startReadingInTab(tabId, from);
+    return startReadingInTab(tabId, { from, selectionText });
   }
 
   const generation = ++playbackGeneration;
@@ -766,7 +766,7 @@ async function handleSetTotalParagraphs(payload) {
  * @param {number} [tabId]
  * @returns {Promise<Object>}
  */
-async function startReadingInTab(tabId, from) {
+async function startReadingInTab(tabId, { from, selectionText } = {}) {
   if (!tabId) {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     tabId = tab?.id;
@@ -775,8 +775,9 @@ async function startReadingInTab(tabId, from) {
     return { success: false, error: 'No active tab found' };
   }
   try {
-    const message = from
-      ? { type: MessageType.START_READING, payload: { from } }
+    const payload = Object.fromEntries(Object.entries({ from, selectionText }).filter(([, value]) => value !== undefined));
+    const message = Object.keys(payload).length
+      ? { type: MessageType.START_READING, payload }
       : { type: MessageType.START_READING };
     const response = await chrome.tabs.sendMessage(tabId, message);
     return response || { success: false, error: 'No response from content script' };
@@ -1221,10 +1222,16 @@ async function registerContextMenus() {
 async function handleContextMenuClick(info, tab) {
   if (!tab?.id) return undefined;
   await stateReady;
+  const from = info.menuItemId === MENU_READ_FROM_HERE ? 'contextTarget' : 'selection';
+  // The content script runs only in the top frame and cannot see a frame's selection
+  if (from === 'selection' && info.frameId) {
+    const error = 'Text selected inside an embedded frame cannot be read';
+    await updatePlaybackState({ status: PlaybackStatus.ERROR, error });
+    return { success: false, error };
+  }
   // A menu click is a request to read something new, even mid-playback
   await handleStop();
-  const from = info.menuItemId === MENU_READ_FROM_HERE ? 'contextTarget' : 'selection';
-  const result = await handlePlay({ tabId: tab.id, from });
+  const result = await handlePlay({ tabId: tab.id, from, selectionText: info.selectionText });
   // A menu click has no popup to show a failure, so the player shows it
   if (!result.success) {
     await updatePlaybackState({ status: PlaybackStatus.ERROR, error: result.error });

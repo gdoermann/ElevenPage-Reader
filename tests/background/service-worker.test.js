@@ -2531,9 +2531,16 @@ describe('right-click menu', () => {
   it('reads the selection in the clicked tab', async () => {
     expect(registeredMenuListener).toBe(serviceWorkerModule.handleContextMenuClick);
 
-    await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-selection' }, { id: 5 });
+    await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-selection', frameId: 0, selectionText: 'Chosen words' }, { id: 5 });
 
-    expect(tabMessages).toContainEqual({ tabId: 5, message: { type: 'startReading', payload: { from: 'selection' } } });
+    expect(tabMessages).toContainEqual({ tabId: 5, message: { type: 'startReading', payload: { from: 'selection', selectionText: 'Chosen words' } } });
+  });
+
+  it('does not read a selection made inside an embedded frame', async () => {
+    await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-selection', frameId: 7, selectionText: 'Frame text' }, { id: 5 });
+
+    expect(tabMessages.filter((m) => m.message.type === 'startReading')).toEqual([]);
+    expect(serviceWorkerModule.getPlaybackState().status).toBe('error');
   });
 
   it('reads from the right-clicked paragraph', async () => {
