@@ -2515,6 +2515,28 @@ describe('keyboard commands', () => {
     expect(tabMessages).toContainEqual({ tabId: 9, message: { type: 'startReading' } });
   });
 
+  it('play-pause reads the tab the shortcut was pressed in, even if focus moved', async () => {
+    await stateWith('idle');
+    chromeMock.tabs.query.mockResolvedValue([{ id: 9 }]);
+
+    await serviceWorkerModule.handleCommand('play-pause', { id: 4 });
+    chromeMock.tabs.query.mockResolvedValue([{ id: 1 }, { id: 2 }]);
+
+    const starts = tabMessages.filter((m) => m.message.type === 'startReading');
+    expect(starts).toEqual([{ tabId: 4, message: { type: 'startReading' } }]);
+  });
+
+  it('play-pause shows why reading could not start', async () => {
+    await stateWith('idle');
+    mockStorage.delete('apiKey');
+
+    await serviceWorkerModule.handleCommand('play-pause', { id: 4 });
+
+    const state = serviceWorkerModule.getPlaybackState();
+    expect(state.status).toBe('error');
+    expect(state.error).toBeTruthy();
+  });
+
   it('play-pause pauses while playing', async () => {
     await stateWith('playing');
 

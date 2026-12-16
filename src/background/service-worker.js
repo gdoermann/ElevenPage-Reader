@@ -1199,17 +1199,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 /**
  * Keyboard shortcuts declared under "commands" in manifest.json
  * @param {string} command
+ * @param {{id: number}} [tab] - Tab the shortcut was pressed in
  * @returns {Promise<void>}
  */
-async function handleCommand(command) {
+async function handleCommand(command, tab) {
   await stateReady;
   const { status } = playbackState;
   const active = status === PlaybackStatus.PLAYING || status === PlaybackStatus.PAUSED;
 
   switch (command) {
     case 'play-pause':
-      if (status === PlaybackStatus.PLAYING) await handlePause();
-      else if (status !== PlaybackStatus.LOADING) await handlePlay({});
+      if (status === PlaybackStatus.PLAYING) {
+        await handlePause();
+      } else if (status !== PlaybackStatus.LOADING) {
+        // A shortcut has no popup to show a failure, so the player shows it
+        const result = await handlePlay({ tabId: tab?.id });
+        if (!result.success) {
+          await updatePlaybackState({ status: PlaybackStatus.ERROR, error: result.error });
+        }
+      }
       break;
     case 'stop':
       await handleStop();
