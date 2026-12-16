@@ -96,7 +96,7 @@ const chromeMock = {
     createDocument: vi.fn().mockResolvedValue(undefined)
   },
   contextMenus: {
-    removeAll: vi.fn().mockResolvedValue(undefined),
+    removeAll: vi.fn((callback) => { setTimeout(callback, 5); }),
     create: vi.fn(),
     onClicked: {
       addListener: vi.fn()
@@ -2506,12 +2506,20 @@ describe('right-click menu', () => {
     tabMessages = [];
   });
 
-  it('creates both menu items on install', async () => {
+  it('creates both menu items on install, after the old ones are gone', async () => {
     expect(registeredInstallListener).toBe(serviceWorkerModule.registerContextMenus);
+    chromeMock.contextMenus.create.mockClear();
+    let removed = false;
+    chromeMock.contextMenus.removeAll.mockImplementationOnce((callback) => {
+      setTimeout(() => { removed = true; callback(); }, 5);
+    });
+    chromeMock.contextMenus.create.mockImplementation(() => {
+      expect(removed).toBe(true);
+    });
 
     await serviceWorkerModule.registerContextMenus();
 
-    expect(chromeMock.contextMenus.removeAll).toHaveBeenCalled();
+    expect(chromeMock.contextMenus.create).toHaveBeenCalledTimes(2);
     expect(chromeMock.contextMenus.create).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'read-selection', contexts: ['selection'] })
     );
@@ -2525,13 +2533,21 @@ describe('right-click menu', () => {
 
     await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-selection' }, { id: 5 });
 
-    expect(tabMessages).toContainEqual({ tabId: 5, message: { type: 'startReading' } });
+    expect(tabMessages).toContainEqual({ tabId: 5, message: { type: 'startReading', payload: { from: 'selection' } } });
   });
 
   it('reads from the right-clicked paragraph', async () => {
     await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-from-here' }, { id: 6 });
 
     expect(tabMessages).toContainEqual({ tabId: 6, message: { type: 'startReading', payload: { from: 'contextTarget' } } });
+  });
+
+  it('shows why reading could not start', async () => {
+    mockStorage.delete('apiKey');
+
+    await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-from-here' }, { id: 6 });
+
+    expect(serviceWorkerModule.getPlaybackState().status).toBe('error');
   });
 
   it('replaces what is playing', async () => {

@@ -213,8 +213,15 @@ async function startReading({ from } = {}) {
     await playRange(selection.getRangeAt(0).cloneRange());
     return { success: true };
   }
+  // The menu's selection lives in a frame this script cannot read, or is gone:
+  // never fall back to reading the page
+  if (from === 'selection') {
+    return { success: false, error: 'Select text on the page first' };
+  }
 
   await initialize();
+  // Pick up paragraphs added while something was playing
+  if (from === 'contextTarget') refreshParagraphs();
   const paragraphs = contentState.parsedContent?.paragraphs || [];
   if (paragraphs.length === 0) {
     return { success: false, error: 'No readable text on this page' };

@@ -1207,7 +1207,8 @@ const MENU_READ_FROM_HERE = 'read-from-here';
  * them across worker restarts.
  */
 async function registerContextMenus() {
-  await chrome.contextMenus.removeAll();
+  // removeAll returns a promise only from Chrome 123; the callback works everywhere
+  await new Promise((resolve) => chrome.contextMenus.removeAll(resolve));
   chrome.contextMenus.create({ id: MENU_READ_SELECTION, title: 'Read selection aloud', contexts: ['selection'] });
   chrome.contextMenus.create({ id: MENU_READ_FROM_HERE, title: 'Read aloud from here', contexts: ['page'] });
 }
@@ -1222,8 +1223,13 @@ async function handleContextMenuClick(info, tab) {
   await stateReady;
   // A menu click is a request to read something new, even mid-playback
   await handleStop();
-  const from = info.menuItemId === MENU_READ_FROM_HERE ? 'contextTarget' : undefined;
-  return handlePlay({ tabId: tab.id, from });
+  const from = info.menuItemId === MENU_READ_FROM_HERE ? 'contextTarget' : 'selection';
+  const result = await handlePlay({ tabId: tab.id, from });
+  // A menu click has no popup to show a failure, so the player shows it
+  if (!result.success) {
+    await updatePlaybackState({ status: PlaybackStatus.ERROR, error: result.error });
+  }
+  return result;
 }
 
 chrome.runtime.onInstalled.addListener(registerContextMenus);
