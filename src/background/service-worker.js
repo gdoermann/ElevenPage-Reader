@@ -1223,14 +1223,14 @@ async function handleContextMenuClick(info, tab) {
   if (!tab?.id) return undefined;
   await stateReady;
   const from = info.menuItemId === MENU_READ_FROM_HERE ? 'contextTarget' : 'selection';
+  // A menu click is a request to read something new, even mid-playback
+  await handleStop();
   // The content script runs only in the top frame and cannot see a frame's selection
   if (from === 'selection' && info.frameId) {
     const error = 'Text selected inside an embedded frame cannot be read';
     await updatePlaybackState({ status: PlaybackStatus.ERROR, error });
     return { success: false, error };
   }
-  // A menu click is a request to read something new, even mid-playback
-  await handleStop();
   const result = await handlePlay({ tabId: tab.id, from, selectionText: info.selectionText });
   // A menu click has no popup to show a failure, so the player shows it
   if (!result.success) {

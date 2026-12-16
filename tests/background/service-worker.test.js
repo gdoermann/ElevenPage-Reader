@@ -2537,10 +2537,12 @@ describe('right-click menu', () => {
   });
 
   it('does not read a selection made inside an embedded frame', async () => {
+    chromeMock.runtime.getContexts.mockResolvedValueOnce([{}]);
     await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-selection', frameId: 7, selectionText: 'Frame text' }, { id: 5 });
 
     expect(tabMessages.filter((m) => m.message.type === 'startReading')).toEqual([]);
     expect(serviceWorkerModule.getPlaybackState().status).toBe('error');
+    expect(chromeMock.runtime.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'stop', target: 'offscreen' }));
   });
 
   it('reads from the right-clicked paragraph', async () => {

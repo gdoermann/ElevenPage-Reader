@@ -207,15 +207,15 @@ const collapseSpace = (text) => text.replace(/\s+/g, ' ').trim();
 
 /**
  * Whether the live selection is the one Chrome reported for the menu click.
- * Chrome may shorten or re-space selectionText, so a prefix match counts.
+ * Chrome re-spaces selectionText and may cut a long one short, so spacing
+ * is ignored and a reported text that starts the live one counts.
  * @param {string} live
  * @param {string} [reported]
  */
 function isReportedSelection(live, reported) {
   if (reported === undefined) return true;
-  const a = collapseSpace(live);
-  const b = collapseSpace(reported);
-  return a.startsWith(b) || b.startsWith(a);
+  const reportedText = collapseSpace(reported);
+  return reportedText !== '' && collapseSpace(live).startsWith(reportedText);
 }
 
 /**
