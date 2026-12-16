@@ -15,7 +15,8 @@ import {
   splitIntoSentences,
   splitIntoWords,
   getTextContent,
-  escapeHtml
+  escapeHtml,
+  paragraphIndexAt
 } from '../../src/content/text-parser.js';
 
 /**
@@ -244,5 +245,32 @@ describe('parseRange', () => {
     const { doc, range } = select('<div><span>Loose words here</span></div>', 'words', 'here');
 
     expect(parseRange(doc, range).paragraphs.map(p => p.text)).toEqual(['words here']);
+  });
+});
+
+describe('paragraphIndexAt', () => {
+  const doc = new JSDOM(`<body>
+    <p id="a">First paragraph text.</p>
+    <div id="gap"><img id="pic" alt=""></div>
+    <p id="b">Second <b id="bold">bold</b> paragraph.</p>
+    <footer id="after">tail</footer>
+  </body>`).window.document;
+  const { paragraphs } = parsePageContent(doc);
+
+  it('finds the paragraph that contains the clicked node', () => {
+    expect(paragraphIndexAt(paragraphs, doc.getElementById('bold'))).toBe(1);
+    expect(paragraphIndexAt(paragraphs, doc.getElementById('a').firstChild)).toBe(0);
+  });
+
+  it('uses the next paragraph when the click is between paragraphs', () => {
+    expect(paragraphIndexAt(paragraphs, doc.getElementById('pic'))).toBe(1);
+  });
+
+  it('uses the last paragraph when the click is after all of them', () => {
+    expect(paragraphIndexAt(paragraphs, doc.getElementById('after'))).toBe(1);
+  });
+
+  it('starts at the first paragraph when no target is known', () => {
+    expect(paragraphIndexAt(paragraphs, null)).toBe(0);
   });
 });

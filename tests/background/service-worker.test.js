@@ -58,6 +58,9 @@ const chromeMock = {
     onMessage: {
       addListener: vi.fn()
     },
+    onInstalled: {
+      addListener: vi.fn()
+    },
     sendMessage: vi.fn((message) => {
       broadcastedMessages.push({ target: 'popup', ...message });
       return Promise.resolve();
@@ -91,6 +94,13 @@ const chromeMock = {
   },
   offscreen: {
     createDocument: vi.fn().mockResolvedValue(undefined)
+  },
+  contextMenus: {
+    removeAll: vi.fn().mockResolvedValue(undefined),
+    create: vi.fn(),
+    onClicked: {
+      addListener: vi.fn()
+    }
   }
 };
 
@@ -100,6 +110,9 @@ globalThis.chrome = chromeMock;
 
 // Import service worker module after setting up mock
 const serviceWorkerModule = await import('../../src/background/service-worker.js');
+// Captured before any test clears mock call history
+const registeredInstallListener = chromeMock.runtime.onInstalled.addListener.mock.calls[0]?.[0];
+const registeredMenuListener = chromeMock.contextMenus.onClicked.addListener.mock.calls[0]?.[0];
 
 describe('Service Worker Module - Property Tests', () => {
   beforeEach(() => {
@@ -2482,5 +2495,50 @@ describe('SEEK by 10 seconds', () => {
     const result = await serviceWorkerModule.handleSeek({ delta: 10 });
 
     expect(result.success).toBe(false);
+  });
+});
+
+describe('right-click menu', () => {
+  beforeEach(async () => {
+    await serviceWorkerModule.handleStop();
+    mockStorage.set('apiKey', 'test-key');
+    mockStorage.set('selectedVoiceId', 'voice-1');
+    tabMessages = [];
+  });
+
+  it('creates both menu items on install', async () => {
+    expect(registeredInstallListener).toBe(serviceWorkerModule.registerContextMenus);
+
+    await serviceWorkerModule.registerContextMenus();
+
+    expect(chromeMock.contextMenus.removeAll).toHaveBeenCalled();
+    expect(chromeMock.contextMenus.create).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'read-selection', contexts: ['selection'] })
+    );
+    expect(chromeMock.contextMenus.create).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'read-from-here', contexts: ['page'] })
+    );
+  });
+
+  it('reads the selection in the clicked tab', async () => {
+    expect(registeredMenuListener).toBe(serviceWorkerModule.handleContextMenuClick);
+
+    await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-selection' }, { id: 5 });
+
+    expect(tabMessages).toContainEqual({ tabId: 5, message: { type: 'startReading' } });
+  });
+
+  it('reads from the right-clicked paragraph', async () => {
+    await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-from-here' }, { id: 6 });
+
+    expect(tabMessages).toContainEqual({ tabId: 6, message: { type: 'startReading', payload: { from: 'contextTarget' } } });
+  });
+
+  it('replaces what is playing', async () => {
+    await serviceWorkerModule.updatePlaybackState({ status: 'playing' });
+
+    await serviceWorkerModule.handleContextMenuClick({ menuItemId: 'read-from-here' }, { id: 6 });
+
+    expect(tabMessages).toContainEqual({ tabId: 6, message: { type: 'startReading', payload: { from: 'contextTarget' } } });
   });
 });

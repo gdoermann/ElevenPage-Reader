@@ -1,7 +1,7 @@
 // ElevenPage Reader - Content Script Entry Point
 // This file is bundled by esbuild into dist/content.js
 
-import { parsePageContent, parseRange } from './text-parser.js';
+import { parsePageContent, parseRange, paragraphIndexAt } from './text-parser.js';
 
 import { HighlightManager } from './highlight-manager.js';
 import { injectButtons, removeButtons } from './paragraph-buttons.js';
@@ -207,9 +207,9 @@ async function playRange(range) {
  * one, otherwise the page from its first paragraph.
  * @returns {Promise<Object>}
  */
-async function startReading() {
+async function startReading({ from } = {}) {
   const selection = window.getSelection();
-  if (selection && selection.rangeCount > 0 && selection.toString().trim()) {
+  if (from !== 'contextTarget' && selection && selection.rangeCount > 0 && selection.toString().trim()) {
     await playRange(selection.getRangeAt(0).cloneRange());
     return { success: true };
   }
@@ -219,13 +219,16 @@ async function startReading() {
   if (paragraphs.length === 0) {
     return { success: false, error: 'No readable text on this page' };
   }
+  const paragraphIndex = from === 'contextTarget'
+    ? paragraphIndexAt(paragraphs, lastContextTarget)
+    : 0;
   contentState.floatingPlayer.show();
   contentState.floatingPlayer.open();
   // Not the jump's reply: an open popup answers every runtime message too,
   // and its reply can arrive first.
   sendMessage({
     type: MessageType.JUMP_TO_PARAGRAPH,
-    payload: { paragraphIndex: 0, text: paragraphs[0].text }
+    payload: { paragraphIndex, text: paragraphs[paragraphIndex].text }
   });
   return { success: true };
 }
@@ -354,6 +357,12 @@ function handlePlaybackStateChange(message) {
   console.log('ElevenPage Reader: State synchronized -', playbackState.status);
 }
 
+// Where the last right-click landed, for the "Read aloud from here" menu item
+let lastContextTarget = null;
+document.addEventListener('contextmenu', (event) => {
+  lastContextTarget = event.target;
+}, true);
+
 function setupMessageListener() {
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -380,7 +389,7 @@ function setupMessageListener() {
           sendResponse(response);
           break;
         case MessageType.START_READING:
-          startReading().then(sendResponse);
+          startReading(message.payload).then(sendResponse);
           return true;
         case MessageType.SHOW_PLAYER:
           if (contentState.floatingPlayer) {

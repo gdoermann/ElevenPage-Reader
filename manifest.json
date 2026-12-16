@@ -4,17 +4,18 @@
   "version": "1.1.1",
   "description": "Convert web pages to audio using ElevenLabs AI voices with synchronized highlighting",
   "minimum_chrome_version": "116",
-  
+
   "permissions": [
     "storage",
     "activeTab",
-    "offscreen"
+    "offscreen",
+    "contextMenus"
   ],
-  
+
   "background": {
     "service_worker": "dist/service-worker.js"
   },
-  
+
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
@@ -23,7 +24,7 @@
       "run_at": "document_idle"
     }
   ],
-  
+
   "action": {
     "default_popup": "src/popup/popup.html",
     "default_icon": {
@@ -32,7 +33,7 @@
       "128": "icons/icon128.png"
     }
   },
-  
+
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
