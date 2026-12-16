@@ -501,6 +501,9 @@ async function handlePlay(payload) {
     currentTime: 0,
     error: null
   });
+  if (generation !== playbackGeneration) {
+    return { success: false, error: 'Superseded by a newer request' };
+  }
 
   audioContext.tabId = tabId;
 
@@ -961,6 +964,9 @@ async function stopOffscreenAudio() {
  * @returns {Promise<Object>}
  */
 async function requestAndPlayParagraph(paragraphIndex) {
+  // A Stop or newer play while this awaits takes over
+  const generation = playbackGeneration;
+
   // Clear preload state since we're manually navigating
   clearPreloadState();
 
@@ -991,6 +997,9 @@ async function requestAndPlayParagraph(paragraphIndex) {
       type: MessageType.GET_NEXT_PARAGRAPH,
       paragraphIndex
     });
+    if (generation !== playbackGeneration) {
+      return { success: false, error: 'Superseded by a newer request' };
+    }
 
     if (!response?.success || !response?.text) {
       await handleStop();
@@ -1004,6 +1013,9 @@ async function requestAndPlayParagraph(paragraphIndex) {
       paragraphIndex
     });
   } catch (error) {
+    if (generation !== playbackGeneration) {
+      return { success: false, error: 'Superseded by a newer request' };
+    }
     console.error('Error during paragraph skip:', error);
     await handleStop();
     return { success: false, error: error.message };
@@ -1016,6 +1028,8 @@ async function requestAndPlayParagraph(paragraphIndex) {
  * @returns {Promise<void>}
  */
 async function requestNextParagraph(paragraphIndex) {
+  // A Stop or newer play while this awaits takes over
+  const generation = playbackGeneration;
   // The tab that answers is the tab the text belongs to
   const { tabId } = audioContext;
   if (!tabId) {
@@ -1030,6 +1044,7 @@ async function requestNextParagraph(paragraphIndex) {
 
   try {
     const response = await chrome.tabs.sendMessage(tabId, message);
+    if (generation !== playbackGeneration) return;
 
     if (response && response.success && response.text) {
       // Initiate playback of the next paragraph
@@ -1043,6 +1058,7 @@ async function requestNextParagraph(paragraphIndex) {
       await handleStop();
     }
   } catch (error) {
+    if (generation !== playbackGeneration) return;
     // Content script not responding or tab closed - stop playback
     console.error('Error requesting next paragraph:', error);
     await handleStop();
@@ -1057,6 +1073,8 @@ async function requestNextParagraph(paragraphIndex) {
  */
 async function handleAudioEnded() {
   const { autoContinue, currentParagraphIndex, totalParagraphs } = playbackState;
+  // Stop or a new play while this continuation waits supersedes it
+  const generation = playbackGeneration;
 
   // First, clean up the current audio state
   audioContext.audioData = null;
@@ -1080,11 +1098,13 @@ async function handleAudioEnded() {
   } else if (preloadState.paragraphIndex === nextIndex && preloadState.pendingRequest) {
     // Wait for pending preload to complete
     await updatePlaybackState({ status: PlaybackStatus.LOADING });
-    // Stop or a new play while waiting supersedes this continuation
-    const generation = playbackGeneration;
     try {
       await preloadState.pendingRequest;
       if (generation !== playbackGeneration) return;
+      if (!playbackState.autoContinue) {
+        await handleStop();
+        return;
+      }
       if (preloadState.audioData) {
         await playPreloadedAudio(nextIndex);
       } else {
@@ -1093,6 +1113,11 @@ async function handleAudioEnded() {
       }
     } catch (error) {
       if (generation !== playbackGeneration) return;
+      // Turning auto-continue off cancels the preload; that is not a failure to retry
+      if (!playbackState.autoContinue) {
+        await handleStop();
+        return;
+      }
       // Preload failed, fall back to on-demand
       console.log('Preload request failed, falling back to on-demand:', error.message);
       await requestNextParagraph(nextIndex);

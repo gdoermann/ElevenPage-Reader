@@ -2612,6 +2612,65 @@ describe('audio cache in playback', () => {
       expect(serviceWorkerModule.getPreloadState().audioData).toBe('NEW');
     });
 
+    it('Stop during the loading broadcast does not continue to the next paragraph', async () => {
+      const hit = deferred();
+      serviceWorkerModule.setAudioCache({ get: () => hit.promise, put: vi.fn() });
+      serviceWorkerModule.setAudioContextTabId(3);
+      const preload = serviceWorkerModule.initiatePreload(0);
+      await tick();
+      const broadcast = deferred();
+      chromeMock.tabs.query.mockImplementationOnce(() => broadcast.promise);
+
+      const ended = serviceWorkerModule.handleAudioEnded();
+      await tick();
+      await serviceWorkerModule.handleStop();
+      tabMessages = [];
+      broadcast.resolve([]);
+      hit.resolve(clipFor('LATE'));
+      await Promise.allSettled([preload, ended]);
+
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+      expect(tabMessages.filter((m) => m.message.type === 'getNextParagraph')).toEqual([]);
+    });
+
+    it('turning auto-continue off while the next paragraph loads does not fetch it on demand', async () => {
+      const hit = deferred();
+      serviceWorkerModule.setAudioCache({ get: () => hit.promise, put: vi.fn() });
+      serviceWorkerModule.setAudioContextTabId(3);
+      const preload = serviceWorkerModule.initiatePreload(0);
+      await tick();
+
+      const ended = serviceWorkerModule.handleAudioEnded();
+      await tick();
+      tabMessages = [];
+      await serviceWorkerModule.handleSetAutoContinue({ autoContinue: false });
+      hit.resolve(clipFor('LATE'));
+      await Promise.allSettled([preload, ended]);
+
+      expect(tabMessages.filter((m) => m.message.type === 'getNextParagraph')).toEqual([]);
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+    });
+
+    it('a paragraph reply that arrives after Stop does not start playback', async () => {
+      const reply = deferred();
+      chromeMock.tabs.sendMessage.mockImplementation((tabId, message) => {
+        tabMessages.push({ tabId, message });
+        if (message.type === 'getNextParagraph') return reply.promise;
+        return Promise.resolve();
+      });
+      serviceWorkerModule.setAudioContextTabId(3);
+
+      const next = serviceWorkerModule.requestNextParagraph(1);
+      await tick();
+      await serviceWorkerModule.handleStop();
+      ttsRequests.length = 0;
+      reply.resolve({ success: true, text: 'Too late paragraph.', paragraphIndex: 1 });
+      await next;
+
+      expect(ttsRequests).toEqual([]);
+      expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+    });
+
     it('Stop while waiting on the next paragraph does not start playing again', async () => {
       const hit = deferred();
       serviceWorkerModule.setAudioCache({ get: () => hit.promise, put: vi.fn() });
