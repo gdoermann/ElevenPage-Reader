@@ -14,6 +14,7 @@ export const MessageType = {
   JUMP_TO_PARAGRAPH: 'jumpToParagraph',
   SKIP_NEXT: 'skipNext',
   SKIP_PREVIOUS: 'skipPrevious',
+  SEEK: 'seek',
 
   // State queries
   GET_STATE: 'getState',

@@ -16,6 +16,8 @@ const ICONS = {
   stop: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="3" y="3" width="10" height="10" rx="1"/></svg>',
   previous: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2h2v12H3V2zm4 6l7 6V2l-7 6z"/></svg>',
   next: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M11 2h2v12h-2V2zM2 2l7 6-7 6V2z"/></svg>',
+  back10: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.2A7 7 0 1 1 3 10.4"/><path d="M4.4 2.6v3.8h3.8"/><text x="10.6" y="13.2" font-size="7" font-weight="700" font-family="system-ui, sans-serif" text-anchor="middle" fill="currentColor" stroke="none">10</text></svg>',
+  forward10: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g transform="matrix(-1 0 0 1 20 0)"><path d="M4.6 6.2A7 7 0 1 1 3 10.4"/><path d="M4.4 2.6v3.8h3.8"/></g><text x="9.4" y="13.2" font-size="7" font-weight="700" font-family="system-ui, sans-serif" text-anchor="middle" fill="currentColor" stroke="none">10</text></svg>',
   collapse: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 3l5 5-5 5"/></svg>',
   popOut: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h5v5M14 2L8 8M12 10v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg>',
   popIn: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2L8 8M8 4v4h4M6 2H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-3"/></svg>',
@@ -33,6 +35,8 @@ class FloatingPlayer {
     this.container = null;
     this.tabButton = null;
     this.skipPreviousButton = null;
+    this.back10Button = null;
+    this.forward10Button = null;
     this.playPauseButton = null;
     this.skipNextButton = null;
     this.stopButton = null;
@@ -90,10 +94,12 @@ class FloatingPlayer {
     const controls = document.createElement('div');
     controls.className = 'elevenlabs-fp-controls';
     this.skipPreviousButton = this.button('elevenlabs-fp-btn elevenlabs-fp-skip-prev', this.getSkipPreviousIcon(), 'Previous paragraph', this.onSkipPreviousClick);
+    this.back10Button = this.button('elevenlabs-fp-btn elevenlabs-fp-back10', ICONS.back10, 'Back 10 seconds', () => this.seek(-10));
     this.playPauseButton = this.button('elevenlabs-fp-btn elevenlabs-fp-play-pause', this.getPlayIcon(), 'Play', this.onPlayPauseClick);
+    this.forward10Button = this.button('elevenlabs-fp-btn elevenlabs-fp-forward10', ICONS.forward10, 'Forward 10 seconds', () => this.seek(10));
     this.skipNextButton = this.button('elevenlabs-fp-btn elevenlabs-fp-skip-next', this.getSkipNextIcon(), 'Next paragraph', this.onSkipNextClick);
     this.stopButton = this.button('elevenlabs-fp-btn elevenlabs-fp-stop', this.getStopIcon(), 'Stop', this.onStopClick);
-    controls.append(this.skipPreviousButton, this.playPauseButton, this.skipNextButton, this.stopButton);
+    controls.append(this.skipPreviousButton, this.back10Button, this.playPauseButton, this.forward10Button, this.skipNextButton, this.stopButton);
     panel.appendChild(controls);
 
     this.speedSelect = document.createElement('select');
@@ -174,6 +180,8 @@ class FloatingPlayer {
       this.container = null;
       this.tabButton = null;
       this.skipPreviousButton = null;
+      this.back10Button = null;
+      this.forward10Button = null;
       this.playPauseButton = null;
       this.skipNextButton = null;
       this.stopButton = null;
@@ -320,6 +328,10 @@ class FloatingPlayer {
     await this.sendMessage({ type: MessageType.SKIP_NEXT });
   }
 
+  async seek(delta) {
+    await this.sendMessage({ type: MessageType.SEEK, payload: { delta } });
+  }
+
   async sendMessage(message) {
     return new Promise((resolve) => {
       if (typeof chrome !== 'undefined' && chrome.runtime) {
@@ -369,6 +381,10 @@ class FloatingPlayer {
     }
     if (this.skipNextButton) {
       this.skipNextButton.disabled = skipDisabled;
+    }
+    if (this.back10Button) {
+      this.back10Button.disabled = skipDisabled;
+      this.forward10Button.disabled = skipDisabled;
     }
     if (this.playPauseButton) {
       this.playPauseButton.innerHTML = isPlaying ? this.getPauseIcon() : this.getPlayIcon();

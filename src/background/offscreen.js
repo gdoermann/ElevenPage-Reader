@@ -68,11 +68,11 @@ function createAudioElement(audioData) {
   // Create audio element
   audioElement = new Audio(currentObjectUrl);
   audioElement.playbackRate = currentSpeed;
-  
+
   // Set up event listeners
   audioElement.addEventListener('ended', handleEnded);
   audioElement.addEventListener('error', handleError);
-  
+
   return audioElement;
 }
 
@@ -81,7 +81,7 @@ function createAudioElement(audioData) {
  */
 function startTimeUpdates() {
   stopTimeUpdates();
-  
+
   timeUpdateInterval = setInterval(() => {
     if (audioElement && !audioElement.paused) {
       sendToServiceWorker({
@@ -195,7 +195,7 @@ async function handleResume() {
  */
 function handleStop() {
   stopTimeUpdates();
-  
+
   if (audioElement) {
     // Remove listeners first to prevent error events during cleanup
     audioElement.removeEventListener('ended', handleEnded);
@@ -214,7 +214,7 @@ function handleStop() {
  */
 function handleSetSpeed(speed) {
   currentSpeed = speed;
-  
+
   if (audioElement) {
     // Store current time before changing speed
     const currentTime = audioElement.currentTime;
@@ -230,26 +230,30 @@ function handleSetSpeed(speed) {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Only handle messages targeted at offscreen document
   if (message.target !== 'offscreen') return;
-  
+
   switch (message.type) {
     case 'play':
       handlePlay(message.audioBase64, message.speed, message.startTime);
       break;
-      
+
     case 'pause':
       handlePause();
       break;
-      
+
     case 'resume':
       handleResume();
       break;
-      
+
     case 'stop':
       handleStop();
       break;
-      
+
     case 'setSpeed':
       handleSetSpeed(message.speed);
+      break;
+
+    case 'seek':
+      if (audioElement) audioElement.currentTime = message.time;
       break;
   }
 });

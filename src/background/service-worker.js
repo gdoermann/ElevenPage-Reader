@@ -596,6 +596,39 @@ async function handleSkipPrevious() {
 }
 
 /**
+ * Handle SEEK message: move within the current paragraph's audio.
+ * Back stops at the paragraph start; forward past the end finishes the
+ * paragraph as if it had played out.
+ * @param {Object} payload
+ * @param {number} payload.delta - Seconds to move, negative for back
+ * @returns {Promise<Object>}
+ */
+async function handleSeek({ delta }) {
+  const { status, currentTime } = playbackState;
+  if (status !== PlaybackStatus.PLAYING && status !== PlaybackStatus.PAUSED) {
+    return { success: false, error: 'Not currently playing' };
+  }
+
+  const duration = audioContext.alignmentData?.character_end_times_seconds?.at(-1);
+  const target = currentTime + delta;
+
+  if (delta > 0 && duration !== undefined && target >= duration) {
+    await stopOffscreenAudio();
+    await handleAudioEnded();
+    return { success: true };
+  }
+
+  const time = Math.max(0, target);
+  playbackState.currentTime = time;
+  persistPlaybackState();
+  if (await hasOffscreenDocument()) {
+    await sendToOffscreen({ type: 'seek', time });
+  }
+  await broadcastHighlightUpdate(time);
+  return { success: true };
+}
+
+/**
  * Handle JUMP_TO_PARAGRAPH message
  * @param {Object} payload - Jump payload
  * @param {number} payload.paragraphIndex - Paragraph index to jump to
@@ -1127,6 +1160,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case MessageType.SKIP_PREVIOUS:
         return handleSkipPrevious();
 
+      case MessageType.SEEK:
+        return handleSeek(message.payload);
+
       case MessageType.GET_STATE:
         return handleGetState();
 
@@ -1216,6 +1252,7 @@ export {
   handleJumpToParagraph,
   handleSkipNext,
   handleSkipPrevious,
+  handleSeek,
   handleInitialize,
   requestAndPlayParagraph,
   handleAudioEnded,

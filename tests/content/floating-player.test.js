@@ -122,7 +122,7 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
 
   describe('Button Ordering', () => {
 
-    it('should have buttons in correct order: skip prev, play/pause, skip next, stop', () => {
+    it('should have buttons in correct order: skip prev, back 10s, play/pause, forward 10s, skip next, stop', () => {
       player.show();
 
       const controls = player.container.querySelector('.elevenlabs-fp-controls');
@@ -135,9 +135,11 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
 
       // Verify order by checking classes
       expect(buttons[0].classList.contains('elevenlabs-fp-skip-prev')).toBe(true);
-      expect(buttons[1].classList.contains('elevenlabs-fp-play-pause')).toBe(true);
-      expect(buttons[2].classList.contains('elevenlabs-fp-skip-next')).toBe(true);
-      expect(buttons[3].classList.contains('elevenlabs-fp-stop')).toBe(true);
+      expect(buttons[1].classList.contains('elevenlabs-fp-back10')).toBe(true);
+      expect(buttons[2].classList.contains('elevenlabs-fp-play-pause')).toBe(true);
+      expect(buttons[3].classList.contains('elevenlabs-fp-forward10')).toBe(true);
+      expect(buttons[4].classList.contains('elevenlabs-fp-skip-next')).toBe(true);
+      expect(buttons[5].classList.contains('elevenlabs-fp-stop')).toBe(true);
     });
 
     it('should position skip previous button before play/pause button', () => {
@@ -339,6 +341,49 @@ describe('FloatingPlayer - Button Creation and Ordering', () => {
         { type: 'play', payload: {} },
         expect.any(Function)
       );
+    });
+  });
+
+  describe('10 second jumps', () => {
+    it('sends a seek of -10 seconds from Back 10s', async () => {
+      player.show();
+      player.updatePlaybackState({ status: 'playing', speed: 1.0, autoContinue: true });
+
+      player.back10Button.click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(player.back10Button.title).toBe('Back 10 seconds');
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
+        { type: 'seek', payload: { delta: -10 } },
+        expect.any(Function)
+      );
+    });
+
+    it('sends a seek of +10 seconds from Forward 10s', async () => {
+      player.show();
+      player.updatePlaybackState({ status: 'playing', speed: 1.0, autoContinue: true });
+
+      player.forward10Button.click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(player.forward10Button.title).toBe('Forward 10 seconds');
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
+        { type: 'seek', payload: { delta: 10 } },
+        expect.any(Function)
+      );
+    });
+
+    it('is enabled only while playing or paused', () => {
+      player.show();
+      const enabled = (status) => {
+        player.updatePlaybackState({ status, speed: 1.0, autoContinue: true });
+        return !player.back10Button.disabled && !player.forward10Button.disabled;
+      };
+
+      expect(enabled('idle')).toBe(false);
+      expect(enabled('loading')).toBe(false);
+      expect(enabled('playing')).toBe(true);
+      expect(enabled('paused')).toBe(true);
     });
   });
 });

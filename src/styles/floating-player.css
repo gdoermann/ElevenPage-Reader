@@ -193,6 +193,12 @@
   height: 16px;
 }
 
+.elevenlabs-fp-back10 svg,
+.elevenlabs-fp-forward10 svg {
+  width: 20px;
+  height: 20px;
+}
+
 .elevenlabs-fp-icon-btn {
   width: 26px;
   height: 26px;

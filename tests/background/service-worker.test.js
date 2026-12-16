@@ -4,7 +4,7 @@
  * Feature: elevenlabs-reader
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fc from 'fast-check';
 
 // Mock Chrome APIs
@@ -2414,5 +2414,73 @@ describe('state broadcast with a tab that never answers', () => {
 
     expect(result).toBe('done');
     expect(tabMessages.map((m) => m.tabId)).toContain(2);
+  });
+});
+
+describe('SEEK by 10 seconds', () => {
+  async function playingAt(currentTime, { autoContinue = true } = {}) {
+    await serviceWorkerModule.handleStop();
+    mockSessionStorage.set('sessionAudioContext', {
+      audioData: 'audio',
+      alignmentData: { character_end_times_seconds: [10, 20, 30] },
+      tabId: 7
+    });
+    mockSessionStorage.set('sessionPlaybackState', {
+      status: 'paused', currentTime, currentParagraphIndex: 0, totalParagraphs: 3, autoContinue
+    });
+    await serviceWorkerModule.restoreState();
+    await serviceWorkerModule.updatePlaybackState({ status: 'playing', autoContinue });
+    chromeMock.runtime.getContexts.mockResolvedValue([{}]);
+    broadcastedMessages = [];
+  }
+
+  const offscreenSeeks = () => broadcastedMessages.filter((m) => m.type === 'seek');
+
+  afterEach(() => {
+    chromeMock.runtime.getContexts.mockResolvedValue([]);
+  });
+
+  it('moves back 10 seconds', async () => {
+    await playingAt(15);
+
+    const result = await serviceWorkerModule.handleSeek({ delta: -10 });
+
+    expect(result.success).toBe(true);
+    expect(offscreenSeeks()).toEqual([expect.objectContaining({ type: 'seek', time: 5 })]);
+    expect(serviceWorkerModule.getPlaybackState().currentTime).toBe(5);
+  });
+
+  it('stops at the start of the paragraph', async () => {
+    await playingAt(4);
+
+    await serviceWorkerModule.handleSeek({ delta: -10 });
+
+    expect(offscreenSeeks()).toEqual([expect.objectContaining({ time: 0 })]);
+  });
+
+  it('moves forward 10 seconds inside the paragraph', async () => {
+    await playingAt(15);
+
+    await serviceWorkerModule.handleSeek({ delta: 10 });
+
+    expect(offscreenSeeks()).toEqual([expect.objectContaining({ time: 25 })]);
+  });
+
+  it('finishes the paragraph when forward passes its end', async () => {
+    await playingAt(25, { autoContinue: false });
+
+    await serviceWorkerModule.handleSeek({ delta: 10 });
+
+    expect(offscreenSeeks()).toEqual([]);
+    expect(broadcastedMessages).toContainEqual(expect.objectContaining({ type: 'stop' }));
+    expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+  });
+
+  it('does nothing when idle', async () => {
+    await serviceWorkerModule.handleStop();
+
+    const result = await serviceWorkerModule.handleSeek({ delta: 10 });
+
+    expect(result.success).toBe(false);
   });
 });
