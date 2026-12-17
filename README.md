@@ -79,6 +79,8 @@ Change shortcuts, or bind previous and next paragraph, at `chrome://extensions/s
 * **Anthropic or OpenAI**, only when you save a key for one of them, receives each table or card group with up to 400 characters of the text before it. Ordinary paragraphs are never sent. A key is only ever sent to the provider it was saved for.
 * Keys, settings, cached audio and cached summaries stay in your browser. Incognito tabs are not cached to disk.
 
+The full policy is in [PRIVACY.md](PRIVACY.md).
+
 ## **🏗️ Technical Architecture**
 
 The extension uses **Manifest V3**.
