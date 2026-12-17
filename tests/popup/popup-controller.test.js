@@ -10,7 +10,7 @@ function setup(stored) {
   global.document = dom.window.document;
   global.window = dom.window;
   global.chrome = {
-    storage: { local: { get: vi.fn(async () => ({ ...stored })), set: vi.fn(async () => {}) } },
+    storage: { local: { get: vi.fn(async () => ({ ...stored })), set: vi.fn(async () => {}), remove: vi.fn(async () => {}) } },
     runtime: {
       lastError: null,
       onMessage: { addListener: vi.fn() },
@@ -213,5 +213,90 @@ describe('PopupController keyboard shortcuts link', () => {
     document.getElementById('shortcuts-btn').click();
 
     expect(global.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://extensions/shortcuts' });
+  });
+});
+
+describe('PopupController AI summaries', () => {
+  beforeEach(() => vi.resetModules());
+
+  const el = (id) => document.getElementById(id);
+  const saved = () => Object.assign({}, ...chrome.storage.local.set.mock.calls.map(([items]) => items));
+  const change = (id, value) => {
+    el(id).value = value;
+    el(id).dispatchEvent(new window.Event('change'));
+  };
+
+  it('is off by default and hides the key and model fields', async () => {
+    setup({});
+    const { PopupController } = await import('../../src/popup/popup.js');
+
+    await new PopupController().init();
+
+    expect(el('ai-provider').value).toBe('off');
+    expect(el('ai-fields').hidden).toBe(true);
+  });
+
+  it('saves the provider and a key, and never shows the saved key', async () => {
+    setup({});
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    change('ai-provider', 'anthropic');
+    el('ai-key-input').value = 'sk-ant-secret';
+    el('save-ai-key').click();
+    await vi.waitFor(() => expect(saved().aiApiKey).toBe('sk-ant-secret'));
+
+    expect(saved().aiProvider).toBe('anthropic');
+    expect(el('ai-fields').hidden).toBe(false);
+    expect(el('ai-key-input').value).toBe('');
+    expect(el('ai-key-input').placeholder).toMatch(/saved/i);
+    expect(el('ai-model-input').placeholder).toBe('claude-opus-5-5');
+  });
+
+  it('shows saved settings when the popup reopens', async () => {
+    setup({ aiProvider: 'openai', aiApiKey: 'sk-test', aiModel: 'gpt-5' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+
+    await new PopupController().init();
+
+    expect(el('ai-provider').value).toBe('openai');
+    expect(el('ai-model-input').value).toBe('gpt-5');
+    expect(el('ai-model-input').placeholder).toBe('gpt-5-mini');
+    expect(el('ai-key-input').value).toBe('');
+    expect(el('ai-key-input').placeholder).toMatch(/saved/i);
+  });
+
+  it('drops the old key and model when switching to another provider', async () => {
+    setup({ aiProvider: 'openai', aiApiKey: 'sk-test', aiModel: 'gpt-5' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    change('ai-provider', 'anthropic');
+    await vi.waitFor(() => expect(chrome.storage.local.remove).toHaveBeenCalledWith(['aiApiKey', 'aiModel']));
+
+    expect(el('ai-model-input').value).toBe('');
+    expect(el('ai-key-input').placeholder).not.toMatch(/saved/i);
+  });
+
+  it('keeps the key when turned off', async () => {
+    setup({ aiProvider: 'openai', aiApiKey: 'sk-test' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    change('ai-provider', 'off');
+    await vi.waitFor(() => expect(saved().aiProvider).toBe('off'));
+
+    expect(chrome.storage.local.remove).not.toHaveBeenCalled();
+  });
+
+  it('saves a chosen model, and a blank model goes back to the default', async () => {
+    setup({ aiProvider: 'anthropic', aiApiKey: 'k' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    change('ai-model-input', ' claude-sonnet-5-5 ');
+    await vi.waitFor(() => expect(saved().aiModel).toBe('claude-sonnet-5-5'));
+    change('ai-model-input', '');
+    await vi.waitFor(() => expect(chrome.storage.local.remove).toHaveBeenCalledWith(['aiModel']));
   });
 });

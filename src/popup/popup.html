@@ -83,6 +83,25 @@
       <div id="error-display" class="error-display" style="display: none;"></div>
     </section>
 
+    <section class="section ai-section">
+      <label for="ai-provider" class="field-label">Summaries of tables and cards</label>
+      <select id="ai-provider">
+        <option value="off">Off: read them as written</option>
+        <option value="anthropic">Claude (Anthropic key)</option>
+        <option value="openai">OpenAI key</option>
+      </select>
+      <div id="ai-fields" class="ai-fields" hidden>
+        <div class="input-group">
+          <input type="password" id="ai-key-input" placeholder="Paste your API key" autocomplete="off" spellcheck="false" aria-label="AI provider API key">
+          <button id="save-ai-key" class="btn btn-primary btn-small">Save</button>
+        </div>
+        <label for="ai-model-input" class="field-label">Model</label>
+        <input type="text" id="ai-model-input" autocomplete="off" spellcheck="false">
+        <p class="hint">The text of each table and card group is sent to this provider. Paragraphs are not.</p>
+      </div>
+      <div id="ai-status" class="status-message"></div>
+    </section>
+
     <section class="section settings-section">
       <label class="switch-row" for="auto-start-checkbox">
         <span>Show player on page load</span>

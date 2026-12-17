@@ -397,3 +397,28 @@ button:disabled {
 #show-player-btn {
   align-self: flex-start;
 }
+
+/* AI summaries */
+
+.ai-section > select,
+.ai-fields > input[type="text"] {
+  width: 100%;
+}
+
+.ai-fields[hidden] {
+  display: none;
+}
+
+.ai-fields {
+  margin-top: 8px;
+}
+
+.ai-fields .field-label {
+  margin-top: 8px;
+}
+
+.hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
