@@ -1,4 +1,4 @@
-// ElevenPage Reader - Offscreen Document for Audio Playback
+// Narratable - Offscreen Document for Audio Playback
 // This document handles actual audio playback since service workers cannot use Audio API
 
 /**
@@ -258,4 +258,4 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 });
 
-console.log('ElevenPage Reader offscreen document ready');
+console.log('Narratable offscreen document ready');

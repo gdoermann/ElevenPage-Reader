@@ -1,4 +1,4 @@
-// ElevenPage Reader - Shared Constants
+// Narratable - Shared Constants
 // Single source of truth for message types, playback status values, and
 // storage keys used by the service worker, content scripts, popup, and lib.
 
@@ -20,6 +20,7 @@ export const MessageType = {
   GET_STATE: 'getState',
   GET_VOICES: 'getVoices',
   GET_MODELS: 'getModels',
+  GET_AI_MODELS: 'getAiModels',
 
   // Settings
   SET_API_KEY: 'setApiKey',
@@ -62,7 +63,23 @@ export const STORAGE_KEYS = {
   CACHED_VOICES: 'cachedVoices',
   VOICES_CACHED_AT: 'voicesCachedAt',
   AUTO_CONTINUE: 'autoContinue',
-  AUTO_START: 'autoStart'
+  AUTO_START: 'autoStart',
+  // Optional AI summaries of tables and card groups
+  AI_PROVIDER: 'aiProvider',
+  AI_API_KEY: 'aiApiKey',
+  // The provider the saved key belongs to
+  AI_KEY_PROVIDER: 'aiKeyProvider',
+  // { message, at } from the last summary that failed, or null
+  AI_LAST_ERROR: 'aiLastError',
+  AI_MODEL: 'aiModel'
+};
+
+/**
+ * Model used for section summaries when the user has not chosen one
+ */
+export const AI_DEFAULT_MODELS = {
+  anthropic: 'claude-opus-5-5',
+  openai: 'gpt-5-mini'
 };
 
 /**

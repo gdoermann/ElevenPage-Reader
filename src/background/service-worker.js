@@ -1,9 +1,10 @@
-// ElevenPage Reader - Service Worker
+// Narratable - Service Worker
 // Handles ElevenLabs API communication, audio management, and global state
 
 import { MessageType, PlaybackStatus, STORAGE_KEYS, DEFAULTS } from '../shared/constants.js';
 import { textToSpeech, getVoices, getModels } from '../../lib/elevenlabs-api.js';
 import { createAudioCache, audioCacheKey } from '../../lib/audio-cache.js';
+import { createSectionTranscriber, listModels as listAiModels } from './section-transcripts.js';
 
 /**
  * Early threshold in seconds for skip previous behavior
@@ -135,7 +136,7 @@ async function initiatePreload(currentParagraphIndex) {
     }
 
     // Start preloading audio
-    preloadState.pendingRequest = preloadAudio(response.text, nextIndex, tabId);
+    preloadState.pendingRequest = preloadAudio(response.text, nextIndex, tabId, response.section);
     await preloadState.pendingRequest;
 
   } catch (error) {
@@ -147,6 +148,19 @@ async function initiatePreload(currentParagraphIndex) {
 }
 
 let audioCache = createAudioCache();
+
+const localStorageArea = {
+  get: (keys) => new Promise((resolve, reject) => chrome.storage.local.get(keys, (result) => {
+    if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
+    else resolve(result ?? {});
+  })),
+  set: (items) => new Promise((resolve, reject) => chrome.storage.local.set(items, () => {
+    if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
+    else resolve();
+  }))
+};
+
+const sectionTranscriber = createSectionTranscriber({ storage: localStorageArea });
 
 // Longest a cache lookup may delay playback; a slow or stuck database counts as a miss
 const CACHE_READ_TIMEOUT_MS = 300;
@@ -169,16 +183,26 @@ async function canPersistAudioFor(tabId) {
 /**
  * Speech for a paragraph, from the audio cache when this text was already
  * generated with the same voice and model. Storing a new clip runs in the
- * background so playback never waits on the database.
+ * background so playback never waits on the database. A table or card
+ * group is first rewritten as a spoken summary when an AI key is saved; its
+ * alignment is then marked `sectionSummary` because it no longer matches
+ * the page text word for word.
  * @param {string} apiKey
  * @param {string} text
  * @param {string} voiceId
- * @param {{signal?: AbortSignal, tabId?: number}} [options]
+ * @param {{signal?: AbortSignal, tabId?: number, section?: {kind: string, context?: string}}} [options]
  * @returns {Promise<{audioBase64: string, alignment: Object}>}
  */
-async function speak(apiKey, text, voiceId, { signal, tabId } = {}) {
+async function speak(apiKey, text, voiceId, { signal, tabId, section } = {}) {
   const modelId = (await getFromStorage(STORAGE_KEYS.SELECTED_MODEL_ID)) || DEFAULTS[STORAGE_KEYS.SELECTED_MODEL_ID];
-  const cache = (await canPersistAudioFor(tabId)) ? audioCache : null;
+  const persist = await canPersistAudioFor(tabId);
+  const spoken = await sectionTranscriber.spokenText(text, section, { signal, persist });
+  if (spoken.transcribed) {
+    const response = await speak(apiKey, spoken.text, voiceId, { signal, tabId });
+    return { ...response, alignment: { ...response.alignment, sectionSummary: true } };
+  }
+
+  const cache = persist ? audioCache : null;
   const key = audioCacheKey({ text, voiceId, modelId });
   if (cache) {
     const cached = await Promise.race([
@@ -200,7 +224,7 @@ async function speak(apiKey, text, voiceId, { signal, tabId } = {}) {
  * @param {string} text - Paragraph text
  * @param {number} paragraphIndex - Paragraph index
  */
-async function preloadAudio(text, paragraphIndex, tabId = audioContext.tabId) {
+async function preloadAudio(text, paragraphIndex, tabId = audioContext.tabId, section = undefined) {
   // Only the preload that owns the current controller may fill or clear it
   const controller = preloadState.abortController;
   const isCurrent = () => preloadState.abortController === controller && preloadState.paragraphIndex === paragraphIndex;
@@ -214,7 +238,8 @@ async function preloadAudio(text, paragraphIndex, tabId = audioContext.tabId) {
   try {
     const response = await speak(apiKey, text, voiceId, {
       signal: controller?.signal,
-      tabId
+      tabId,
+      section
     });
 
     // Store in preload cache (only if still relevant)
@@ -280,7 +305,7 @@ async function sessionGet(keys) {
   try {
     return await chrome.storage.session.get(keys);
   } catch (e) {
-    console.warn('ElevenPage Reader: Failed to read session state:', e);
+    console.warn('Narratable: Failed to read session state:', e);
     return {};
   }
 }
@@ -296,7 +321,7 @@ async function sessionSet(items) {
   try {
     await chrome.storage.session.set(items);
   } catch (e) {
-    console.warn('ElevenPage Reader: Failed to persist session state:', e);
+    console.warn('Narratable: Failed to persist session state:', e);
   }
 }
 
@@ -362,7 +387,7 @@ async function restoreState() {
     }
   }
 
-  console.log('ElevenPage Reader service worker initialized:', playbackState.status,
+  console.log('Narratable service worker initialized:', playbackState.status,
     'speed:', playbackState.speed, 'autoContinue:', playbackState.autoContinue);
 }
 
@@ -440,7 +465,7 @@ function getCurrentPlaybackState() {
  * @returns {Promise<Object>}
  */
 async function handlePlay(payload) {
-  const { tabId, text, paragraphIndex = 0, from, selectionText } = payload;
+  const { tabId, text, paragraphIndex = 0, from, selectionText, section } = payload;
 
   // Check if already playing
   if (playbackState.status === PlaybackStatus.PLAYING) {
@@ -522,7 +547,7 @@ async function handlePlay(payload) {
 
   try {
     // Request TTS from ElevenLabs API
-    const response = await speak(apiKey, text, voiceId, { signal, tabId });
+    const response = await speak(apiKey, text, voiceId, { signal, tabId, section });
 
     // A newer play or stop request took over while audio was generating
     if (generation !== playbackGeneration) {
@@ -722,8 +747,14 @@ async function handleJumpToParagraph(payload) {
   // since the user is manually jumping to a different paragraph
   clearPreloadState();
 
-  // Stop current playback first
-  await handleStop();
+  // Stop current playback first. A Stop or newer play that arrives while
+  // this one cleans up wins over the jump.
+  const stopped = handleStop();
+  const generation = playbackGeneration;
+  await stopped;
+  if (generation !== playbackGeneration) {
+    return { success: false, error: 'Superseded by a newer request' };
+  }
 
   // Start playing from the new paragraph
   return handlePlay(payload);
@@ -751,6 +782,26 @@ async function handleGetVoices() {
   try {
     const voices = await getVoices(apiKey);
     return { success: true, voices };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+/**
+ * The models the saved AI key can use. The key never leaves the worker.
+ * @returns {Promise<Object>}
+ */
+async function handleGetAiModels() {
+  const settings = await localStorageArea.get([
+    STORAGE_KEYS.AI_PROVIDER, STORAGE_KEYS.AI_API_KEY, STORAGE_KEYS.AI_KEY_PROVIDER
+  ]);
+  const provider = settings[STORAGE_KEYS.AI_PROVIDER];
+  const apiKey = settings[STORAGE_KEYS.AI_API_KEY];
+  if (!apiKey || settings[STORAGE_KEYS.AI_KEY_PROVIDER] !== provider) {
+    return { success: false, error: 'Save a key for this provider first' };
+  }
+  try {
+    return { success: true, models: await listAiModels({ provider, apiKey }) };
   } catch (error) {
     return { success: false, error: error.message };
   }
@@ -1050,6 +1101,7 @@ async function requestAndPlayParagraph(paragraphIndex) {
     return handlePlay({
       tabId,
       text: response.text,
+      section: response.section,
       paragraphIndex
     });
   } catch (error) {
@@ -1095,6 +1147,7 @@ async function requestNextParagraph(paragraphIndex) {
       await handlePlay({
         tabId,
         text: response.text,
+        section: response.section,
         paragraphIndex: response.paragraphIndex
       });
     } else {
@@ -1325,6 +1378,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case MessageType.GET_MODELS:
         return handleGetModels();
 
+      case MessageType.GET_AI_MODELS:
+        return handleGetAiModels();
+
       case MessageType.SET_API_KEY:
         return handleSetApiKey(message.payload);
 
@@ -1443,7 +1499,7 @@ chrome.commands.onCommand.addListener(handleCommand);
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   await stateReady;
   if (tabId === audioContext.tabId) {
-    console.log('ElevenPage Reader: Active tab closed, stopping playback');
+    console.log('Narratable: Active tab closed, stopping playback');
     handleStop();
   }
 });
@@ -1454,7 +1510,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   await stateReady;
   if (tabId === audioContext.tabId && changeInfo.status === 'loading') {
-    console.log('ElevenPage Reader: Active tab navigating, stopping playback');
+    console.log('Narratable: Active tab navigating, stopping playback');
     handleStop();
   }
 });
@@ -1489,6 +1545,7 @@ export {
   handleStop,
   handleSetSpeed,
   handleGetState,
+  handleGetAiModels,
   handleSetAutoContinue,
   handleSetTotalParagraphs,
   handleJumpToParagraph,

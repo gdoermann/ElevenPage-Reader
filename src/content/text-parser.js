@@ -1,4 +1,4 @@
-// ElevenPage Reader - Text Parser
+// Narratable - Text Parser
 // Extracts and prepares text content for TTS and highlighting
 
 /**
@@ -155,6 +155,25 @@ const CONTENT_ROOT_SELECTOR = 'article, main, [role="main"]';
 
 // Loose text shorter than this is a label, not something to read
 const MIN_LOOSE_WORDS = 3;
+
+// Page text sent with a section so its summary can name the subject
+const SECTION_CONTEXT_CHARS = 400;
+
+// Loose text reads as a card group, and may be summarized, only when it is
+// at least this many lines and no line is longer than CARD_LINE_WORDS
+const CARD_MIN_LINES = 3;
+const CARD_LINE_WORDS = 10;
+
+/**
+ * 'group' for loose text made of short lines, such as metric cards; prose
+ * that only sits outside a paragraph element stays unmarked
+ * @param {Sentence[]} sentences
+ * @returns {'group'|undefined}
+ */
+function cardGroupKind(sentences) {
+  const short = sentences.every(sentence => splitIntoWords(sentence.text).length <= CARD_LINE_WORDS);
+  return sentences.length >= CARD_MIN_LINES && short ? 'group' : undefined;
+}
 
 const TEXT_NODE = 3;
 const SHOW_ELEMENT = 1;
@@ -399,7 +418,7 @@ function getTextContent(element) {
 function parsePageContent(doc = document) {
   const units = readableUnits(doc).filter(unit => !shouldExcludeElement(unit.element));
   const paragraphs = units
-    .map(unit => makeParagraph(unit.element, rangeForElement(unit.element), unit.indexer, unit.minWords))
+    .map(unit => makeParagraph(unit.element, rangeForElement(unit.element), unit.indexer, unit.minWords, unit.kind))
     .filter(Boolean);
 
   return { paragraphs };
@@ -424,7 +443,7 @@ function parseRange(doc, range) {
   }
 
   const paragraphs = units
-    .map(unit => makeParagraph(unit.element, clipRange(rangeForElement(unit.element), range), unit.indexer))
+    .map(unit => makeParagraph(unit.element, clipRange(rangeForElement(unit.element), range), unit.indexer, 1, unit.kind))
     .filter(Boolean);
 
   return { paragraphs };
@@ -450,7 +469,7 @@ function clipRange(inner, outer) {
  * Everything on the page that is read as one paragraph, in document order:
  * text blocks, data tables, and loose text such as metric cards
  * @param {Document} doc
- * @returns {Array<{element: Element, indexer?: Function, minWords?: number}>}
+ * @returns {Array<{element: Element, indexer?: Function, kind?: string, minWords?: number}>}
  */
 function readableUnits(doc) {
   const view = doc.defaultView;
@@ -463,10 +482,12 @@ function readableUnits(doc) {
     })),
     ...dataTables(doc, view, rendered).map(table => ({
       element: table,
+      kind: 'table',
       indexer: range => buildTableIndex(table, range)
     })),
     ...looseRegions(doc, view, rendered).map(element => ({
       element,
+      kind: cardGroupKind,
       indexer: range => buildTextIndex(range, { within: element, skip: CONTROL_SELECTOR, breakBetweenBlocks: true, visibleOnly: true }),
       minWords: MIN_LOOSE_WORDS
     }))
@@ -712,19 +733,25 @@ function rangesFromIndex(index, start, end) {
  * @param {Range} range
  * @param {Function} [indexer] - builds the text index for the range
  * @param {number} [minWords] - fewer words than this read as nothing
+ * @param {'table'|'group'|Function} [kind] - set for sections that are not
+ *   prose: a data table, or a group of short lines such as metric cards. A
+ *   function decides from the parsed sentences.
  * @returns {Paragraph|null} null when the range holds no readable text
  */
-function makeParagraph(element, range, indexer = buildTextIndex, minWords = 1) {
+function makeParagraph(element, range, indexer = buildTextIndex, minWords = 1, kind = undefined) {
   const { text } = indexer(range);
   if (!text || splitIntoWords(text).length < minWords) {
     return null;
   }
+  const sentences = parseSentences(text);
+  const resolvedKind = typeof kind === 'function' ? kind(sentences) : kind;
   return {
     element,
     range,
     text,
-    sentences: parseSentences(text),
-    buildIndex: () => indexer(range)
+    sentences,
+    buildIndex: () => indexer(range),
+    ...(resolvedKind && { kind: resolvedKind })
   };
 }
 
@@ -853,8 +880,25 @@ function paragraphIndexAt(paragraphs, node) {
 }
 
 // Export for use in other modules
+/**
+ * What the background needs to summarize a table or card group: its kind
+ * and the page text just before it, so a summary can name its subject
+ * @param {Paragraph[]} paragraphs
+ * @param {number} index
+ * @returns {{kind: 'table'|'group', context: string}|undefined} undefined for prose
+ */
+function sectionOf(paragraphs, index) {
+  const paragraph = paragraphs[index];
+  if (!paragraph?.kind) return undefined;
+  const previous = paragraphs[index - 1];
+  // An editor block that holds the table also holds text after it
+  const before = previous && !previous.element.contains(paragraph.element) ? previous.text : '';
+  return { kind: paragraph.kind, context: before.slice(-SECTION_CONTEXT_CHARS) };
+}
+
 export {
   parsePageContent,
+  sectionOf,
   parseRange,
   buildTextIndex,
   buildTableIndex,

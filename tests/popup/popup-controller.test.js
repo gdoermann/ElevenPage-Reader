@@ -10,7 +10,7 @@ function setup(stored) {
   global.document = dom.window.document;
   global.window = dom.window;
   global.chrome = {
-    storage: { local: { get: vi.fn(async () => ({ ...stored })), set: vi.fn(async () => {}) } },
+    storage: { local: { get: vi.fn(async () => ({ ...stored })), set: vi.fn(async () => {}), remove: vi.fn(async () => {}) } },
     runtime: {
       lastError: null,
       onMessage: { addListener: vi.fn() },
@@ -213,5 +213,174 @@ describe('PopupController keyboard shortcuts link', () => {
     document.getElementById('shortcuts-btn').click();
 
     expect(global.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://extensions/shortcuts' });
+  });
+});
+
+describe('PopupController AI summaries', () => {
+  beforeEach(() => vi.resetModules());
+
+  const el = (id) => document.getElementById(id);
+  const saved = () => Object.assign({}, ...chrome.storage.local.set.mock.calls.map(([items]) => items));
+  const change = (id, value) => {
+    el(id).value = value;
+    el(id).dispatchEvent(new window.Event('change'));
+  };
+  const options = (id) => [...el(id).options].map(o => o.value);
+  const aiModelReplies = (reply) => {
+    const send = chrome.runtime.sendMessage.getMockImplementation();
+    chrome.runtime.sendMessage.mockImplementation((message, callback) => {
+      if (message.type === 'getAiModels') callback(reply);
+      else send(message, callback);
+    });
+  };
+
+  it('is off by default and hides the key and model fields', async () => {
+    setup({});
+    const { PopupController } = await import('../../src/popup/popup.js');
+
+    await new PopupController().init();
+
+    expect(el('ai-provider').value).toBe('off');
+    expect(el('ai-fields').hidden).toBe(true);
+  });
+
+  it('saves a key like the ElevenLabs key: collapsed to Saved with Change, never shown', async () => {
+    setup({});
+    aiModelReplies({ success: true, models: [{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }] });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    change('ai-provider', 'anthropic');
+    await vi.waitFor(() => expect(el('ai-fields').hidden).toBe(false));
+    expect(el('ai-key-form').hidden).toBe(false);
+    expect(el('ai-key-summary').hidden).toBe(true);
+    expect(el('ai-key-help').href).toBe('https://platform.claude.com/settings/keys');
+    el('ai-key-input').value = 'sk-ant-secret';
+    el('save-ai-key').click();
+    await vi.waitFor(() => expect(saved().aiApiKey).toBe('sk-ant-secret'));
+
+    expect(saved().aiKeyProvider).toBe('anthropic');
+    expect(el('ai-key-summary').hidden).toBe(false);
+    expect(el('ai-key-form').hidden).toBe(true);
+    expect(el('ai-key-input').value).toBe('');
+
+    el('change-ai-key').click();
+    expect(el('ai-key-form').hidden).toBe(false);
+    expect(el('change-ai-key').getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('refuses a Claude subscription token, which only works in Claude apps', async () => {
+    setup({ aiProvider: 'anthropic' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    el('ai-key-input').value = 'sk-ant-oat01-abc';
+    el('save-ai-key').click();
+
+    await vi.waitFor(() => expect(el('ai-status').textContent).toMatch(/subscription token/));
+    expect(saved().aiApiKey).toBeUndefined();
+  });
+
+  it('loads the models the saved key can use, and keeps the saved model selected', async () => {
+    setup({ aiProvider: 'anthropic', aiApiKey: 'k', aiKeyProvider: 'anthropic', aiModel: 'claude-sonnet-5-5' });
+    aiModelReplies({ success: true, models: [
+      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }
+    ] });
+    const { PopupController } = await import('../../src/popup/popup.js');
+
+    await new PopupController().init();
+    await vi.waitFor(() => expect(el('ai-model-select').disabled).toBe(false));
+
+    expect(options('ai-model-select')).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5']);
+    expect(el('ai-model-select').value).toBe('claude-sonnet-5-5');
+    expect(el('ai-key-summary').hidden).toBe(false);
+    expect(document.querySelector('#ai-key-summary .ai-key-label').textContent).toBe('Anthropic key');
+  });
+
+  it('says why when the provider refuses the key', async () => {
+    setup({ aiProvider: 'openai', aiApiKey: 'bad', aiKeyProvider: 'openai' });
+    aiModelReplies({ success: false, error: 'OpenAI did not accept this key' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+
+    await new PopupController().init();
+    await vi.waitFor(() => expect(el('ai-status').textContent).toBe('OpenAI did not accept this key'));
+
+    expect(el('ai-status').className).toMatch(/error/);
+    expect(options('ai-model-select')).toEqual(['gpt-5-mini']);
+  });
+
+  it('shows why the last summary failed', async () => {
+    setup({ aiProvider: 'anthropic', aiApiKey: 'k', aiKeyProvider: 'anthropic', aiLastError: { message: 'Anthropic took longer than 20 seconds', at: 1 } });
+    aiModelReplies({ success: true, models: [{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }] });
+    const { PopupController } = await import('../../src/popup/popup.js');
+
+    await new PopupController().init();
+
+    await vi.waitFor(() => expect(el('ai-status').textContent).toBe('Last summary failed: Anthropic took longer than 20 seconds'));
+  });
+
+  it('saves the chosen model', async () => {
+    setup({ aiProvider: 'anthropic', aiApiKey: 'k', aiKeyProvider: 'anthropic' });
+    aiModelReplies({ success: true, models: [
+      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+      { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' }
+    ] });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+    await vi.waitFor(() => expect(el('ai-model-select').disabled).toBe(false));
+
+    change('ai-model-select', 'claude-haiku-5-5');
+
+    await vi.waitFor(() => expect(saved().aiModel).toBe('claude-haiku-5-5'));
+  });
+
+  it('drops the old key and model when switching to another provider', async () => {
+    setup({ aiProvider: 'openai', aiApiKey: 'sk-test', aiKeyProvider: 'openai', aiModel: 'gpt-5' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    change('ai-provider', 'anthropic');
+    await vi.waitFor(() => expect(chrome.storage.local.remove).toHaveBeenCalledWith(['aiApiKey', 'aiKeyProvider', 'aiModel']));
+
+    expect(el('ai-key-form').hidden).toBe(false);
+    expect(el('ai-key-summary').hidden).toBe(true);
+    expect(options('ai-model-select')).toEqual(['claude-opus-5-5']);
+  });
+
+  it('drops the old key when switching to another provider through Off', async () => {
+    setup({ aiProvider: 'off', aiApiKey: 'sk-ant-secret', aiKeyProvider: 'anthropic', aiModel: 'claude-sonnet-5-5' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    change('ai-provider', 'openai');
+    await vi.waitFor(() => expect(chrome.storage.local.remove).toHaveBeenCalledWith(['aiApiKey', 'aiKeyProvider', 'aiModel']));
+
+    expect(el('ai-key-summary').hidden).toBe(true);
+  });
+
+  it('shows the key as saved again when switching back to its provider', async () => {
+    setup({ aiProvider: 'off', aiApiKey: 'sk-ant-secret', aiKeyProvider: 'anthropic' });
+    aiModelReplies({ success: true, models: [{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }] });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    change('ai-provider', 'anthropic');
+    await vi.waitFor(() => expect(saved().aiProvider).toBe('anthropic'));
+
+    expect(chrome.storage.local.remove).not.toHaveBeenCalled();
+    expect(el('ai-key-summary').hidden).toBe(false);
+  });
+
+  it('keeps the key when turned off', async () => {
+    setup({ aiProvider: 'openai', aiApiKey: 'sk-test', aiKeyProvider: 'openai' });
+    aiModelReplies({ success: true, models: [] });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    change('ai-provider', 'off');
+    await vi.waitFor(() => expect(saved().aiProvider).toBe('off'));
+
+    expect(chrome.storage.local.remove).not.toHaveBeenCalled();
   });
 });

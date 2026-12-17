@@ -1,4 +1,4 @@
-// ElevenPage Reader - Highlight Manager
+// Narratable - Highlight Manager
 // Manages visual highlighting synchronized with audio playback.
 // Highlights are CSS Custom Highlight API ranges: the page DOM is never
 // modified, so editors such as ProseMirror never see a change to save.
@@ -82,6 +82,26 @@ class HighlightManager {
   }
 
   /**
+   * Highlights a whole paragraph, such as a table read as a summary
+   * @param {number} paragraphIndex
+   */
+  highlightParagraph(paragraphIndex) {
+    if (paragraphIndex === this.currentParagraphIndex && this.currentSentenceIndex === -1) return;
+    const paragraph = this.parsedContent?.paragraphs[paragraphIndex];
+    if (!paragraph) return;
+
+    // One range over the section: its words are not spoken one by one
+    const ranges = [paragraph.range || rangeForElement(paragraph.element)];
+    setHighlight(SENTENCE_HIGHLIGHT_NAME, ranges);
+    setHighlight(WORD_HIGHLIGHT_NAME, []);
+    this.currentParagraphIndex = paragraphIndex;
+    this.currentSentenceIndex = -1;
+    this.currentWordIndex = -1;
+
+    this._scrollIntoViewIfNeeded(ranges[0]);
+  }
+
+  /**
    * Highlights a word at the given indices
    * @param {number} paragraphIndex - Index of the paragraph
    * @param {number} sentenceIndex - Index of the sentence within the paragraph
@@ -123,6 +143,12 @@ class HighlightManager {
    */
   updateFromTimestamp(currentTime, alignmentData, paragraphOffset = 0) {
     if (!alignmentData || !this.parsedContent) {
+      return;
+    }
+
+    // A spoken summary does not follow the page word for word
+    if (alignmentData.sectionSummary) {
+      this.highlightParagraph(paragraphOffset);
       return;
     }
 

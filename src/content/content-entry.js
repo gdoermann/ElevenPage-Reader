@@ -1,7 +1,7 @@
-// ElevenPage Reader - Content Script Entry Point
+// Narratable - Content Script Entry Point
 // This file is bundled by esbuild into dist/content.js
 
-import { parsePageContent, parseRange, paragraphIndexAt } from './text-parser.js';
+import { parsePageContent, parseRange, paragraphIndexAt, sectionOf } from './text-parser.js';
 
 import { HighlightManager } from './highlight-manager.js';
 import { injectButtons, removeButtons } from './paragraph-buttons.js';
@@ -64,20 +64,20 @@ async function waitForContent(maxAttempts = 5, initialDelay = 500) {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const parsed = parsePageContent(document);
     if (parsed && parsed.paragraphs.length > 0) {
-      console.log(`ElevenPage Reader: Found content on attempt ${attempt}`);
+      console.log(`Narratable: Found content on attempt ${attempt}`);
       return parsed;
     }
 
     if (attempt < maxAttempts) {
       const delay = initialDelay * attempt;
-      console.log(`ElevenPage Reader: No content found, retrying in ${delay}ms (attempt ${attempt}/${maxAttempts})`);
+      console.log(`Narratable: No content found, retrying in ${delay}ms (attempt ${attempt}/${maxAttempts})`);
       await new Promise(resolve => setTimeout(resolve, delay));
     }
   }
 
   // Final fallback: wait for DOM mutations that might indicate content loading
   return new Promise((resolve) => {
-    console.log('ElevenPage Reader: Using MutationObserver to wait for content...');
+    console.log('Narratable: Using MutationObserver to wait for content...');
     let resolved = false;
 
     const observer = new MutationObserver(() => {
@@ -86,7 +86,7 @@ async function waitForContent(maxAttempts = 5, initialDelay = 500) {
       if (parsed && parsed.paragraphs.length > 0) {
         resolved = true;
         observer.disconnect();
-        console.log('ElevenPage Reader: Found content via MutationObserver');
+        console.log('Narratable: Found content via MutationObserver');
         resolve(parsed);
       }
     });
@@ -98,7 +98,7 @@ async function waitForContent(maxAttempts = 5, initialDelay = 500) {
       if (!resolved) {
         resolved = true;
         observer.disconnect();
-        console.log('ElevenPage Reader: Timeout waiting for content');
+        console.log('Narratable: Timeout waiting for content');
         resolve(null);
       }
     }, 10000);
@@ -107,17 +107,17 @@ async function waitForContent(maxAttempts = 5, initialDelay = 500) {
 
 async function initialize() {
   if (contentState.initialized) {
-    console.log('ElevenPage Reader: Already initialized');
+    console.log('Narratable: Already initialized');
     return;
   }
-  console.log('ElevenPage Reader: Initializing content script');
+  console.log('Narratable: Initializing content script');
   try {
     contentState.parsedContent = await waitForContent();
     if (!contentState.parsedContent || contentState.parsedContent.paragraphs.length === 0) {
-      console.log('ElevenPage Reader: No readable content found on page');
+      console.log('Narratable: No readable content found on page');
       return;
     }
-    console.log(`ElevenPage Reader: Found ${contentState.parsedContent.paragraphs.length} paragraphs`);
+    console.log(`Narratable: Found ${contentState.parsedContent.paragraphs.length} paragraphs`);
 
     // Send total paragraphs count to service worker for auto-continue boundary checking
     const totalParagraphs = contentState.parsedContent.paragraphs.length;
@@ -141,9 +141,9 @@ async function initialize() {
 
     contentState.stopWatching = watchPageChanges(document, refreshParagraphs, PAGE_SETTLE_MS);
     contentState.initialized = true;
-    console.log('ElevenPage Reader: Content script initialized successfully');
+    console.log('Narratable: Content script initialized successfully');
   } catch (error) {
-    console.error('ElevenPage Reader: Error initializing content script:', error);
+    console.error('Narratable: Error initializing content script:', error);
   }
 }
 
@@ -198,7 +198,7 @@ async function playRange(range) {
   });
   await sendMessage({
     type: MessageType.JUMP_TO_PARAGRAPH,
-    payload: { paragraphIndex: 0, text: selection.paragraphs[0].text }
+    payload: { paragraphIndex: 0, text: selection.paragraphs[0].text, section: sectionOf(selection.paragraphs, 0) }
   });
   return true;
 }
@@ -262,7 +262,7 @@ async function startReading({ from, selectionText } = {}) {
   // and its reply can arrive first.
   sendMessage({
     type: MessageType.JUMP_TO_PARAGRAPH,
-    payload: { paragraphIndex, text: paragraphs[paragraphIndex].text }
+    payload: { paragraphIndex, text: paragraphs[paragraphIndex].text, section: sectionOf(paragraphs, paragraphIndex) }
   });
   return { success: true };
 }
@@ -285,7 +285,7 @@ function restorePageContent() {
  * Called on page navigation or unload
  */
 function cleanup() {
-  console.log('ElevenPage Reader: Cleaning up content script');
+  console.log('Narratable: Cleaning up content script');
 
   // Clear all highlights
   if (contentState.highlightManager) {
@@ -354,7 +354,7 @@ function handleGetNextParagraph(message) {
     return { success: false, error: 'Paragraph has no text content' };
   }
 
-  return { success: true, text, paragraphIndex };
+  return { success: true, text, paragraphIndex, section: sectionOf(paragraphs, paragraphIndex) };
 }
 
 function handlePlaybackStateChange(message) {
@@ -387,7 +387,7 @@ function handlePlaybackStateChange(message) {
     }
   }
 
-  console.log('ElevenPage Reader: State synchronized -', playbackState.status);
+  console.log('Narratable: State synchronized -', playbackState.status);
 }
 
 // Where the last right-click landed, for the "Read aloud from here" menu item
@@ -484,7 +484,7 @@ async function conditionalInitialize() {
   if (autoStart) {
     await initialize();
   } else {
-    console.log('ElevenPage Reader: Auto-start disabled, waiting for manual activation');
+    console.log('Narratable: Auto-start disabled, waiting for manual activation');
   }
 }
 
@@ -500,4 +500,4 @@ if (document.readyState === 'loading') {
   conditionalInitialize();
 }
 
-console.log('ElevenPage Reader content script loaded');
+console.log('Narratable content script loaded');

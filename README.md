@@ -1,184 +1,145 @@
-# **ElevenPage Reader**
+# **Narratable**
 
-**ElevenPage Reader** is a Chrome Extension that transforms any web page into an immersive audio experience using the ultra-realistic AI voices from [ElevenLabs](https://elevenlabs.io/).
-
-This extension integrates directly with your ElevenLabs account, allowing you to listen to articles, blogs, and documentation with precision highlighting and full playback control.
+**Narratable** is a Chrome extension that reads any web page aloud with the AI voices from [ElevenLabs](https://elevenlabs.io/). It highlights each sentence and word as it is spoken. Tables and groups of metric cards, which most readers skip or read cell by cell, become short spoken summaries when you add an Anthropic or OpenAI key.
 
 ## **🎬 Demo**
 
-
-https://github.com/user-attachments/assets/784adede-c20d-409e-a711-d525252eec8e
-
-
+https://github.com/user-attachments/assets/21711533-428c-4e67-a329-753ea5aace73
 
 ## **✨ Features**
 
-* **ElevenLabs Integration:** Connects directly to the ElevenLabs API using your personal API key.  
-* **Real-time Highlighting:**  
-  * **Sentence Level:** Highlights the full sentence currently being read.  
-  * **Word Level:** Applies a distinct highlight style to the exact word being spoken in real-time.  
-* **Smart Playback Control:**  
-  * **Play/Pause:** Standard global controls.  
-  * **Skip Next/Previous:** Navigate between paragraphs. Skip previous restarts the current paragraph if more than 3 seconds in, otherwise goes to the previous paragraph.
-  * **Variable Speed:** Increase or decrease playback speed (0.5x to 3.0x).  
-  * **Click-to-Read:** Hover over any paragraph to see a "Play" button. Clicking it instantly pauses current audio and jumps reading to that specific paragraph.  
-  * **Auto-Continue:** Automatically continues to the next paragraph when the current one finishes.
-* **Voice Selection:** Fetches your saved voices directly from your ElevenLabs library for easy switching via the extension popup.
+* **ElevenLabs voices:** Uses your own ElevenLabs API key. Pick any voice from your library and any text-to-speech model your account offers.
+* **Highlighting:** The sentence being read and the exact word being spoken are highlighted on the page.
+* **Tables and cards:** Data tables and groups of metric cards are read, not skipped.
+  * Without an AI key, a table is read row by row with its column headers, for example "Option: A; Cost: High."
+  * With an Anthropic or OpenAI key, each table or card group is read as a short spoken summary that keeps the numbers exact. The whole section is highlighted while its summary plays.
+* **Skips what you do not want to hear:** Code blocks, citation markers such as [1], bare URLs, and page navigation, headers and footers.
+* **Player:** A small tab docked to the right edge of the page. Open it for play, pause, back and forward 10 seconds, previous and next paragraph, stop and speed (0.5x to 3.0x). Drag it up or down, or pop it out as a floating card.
+* **Start anywhere:** Hover a paragraph and click its play button, select text and use the button that appears, or right-click for **Read selection aloud** and **Read aloud from here**.
+* **Keyboard shortcuts:** Play or pause, stop, and back or forward 10 seconds. Previous and next paragraph can be bound in the browser's shortcut settings.
+* **Audio cache:** Audio you have already heard is kept in the browser (up to 50 MB), so replaying or skipping back does not use your ElevenLabs credits again.
+* **Auto-continue:** Moves on to the next paragraph when one finishes.
 
 ## **🛠️ Prerequisites**
 
-Before installing, ensure you have:
-
-1. **Google Chrome** (or a Chromium-based browser like Brave or Edge).  
-2. An **ElevenLabs Account** with an active API Key.  
-   * Get your API key here: **[ElevenLabs API Keys](https://elevenlabs.io/app/developers/api-keys)**
-   * When creating your API key, ensure the following permissions are enabled:
-     * **"Text to Speech" section has "Access"** - Required for generating audio from text.
-     * **"Voices" section has "Read" access** - Required for the extension to fetch your available voices.
-   * *Note: Word-level highlighting requires the ElevenLabs API to return timestamp information. Ensure your tier supports the required latency/features.*
+1. **Google Chrome** or another Chromium browser, such as Brave, Edge or Dia.
+2. An **ElevenLabs account** with an API key. Get one from **[ElevenLabs API Keys](https://elevenlabs.io/app/developers/api-keys)**. The key needs:
+   * **Text to Speech: Access**, to make the audio.
+   * **Voices: Read**, to list your voices.
+3. **Optional:** an **[Anthropic](https://platform.claude.com/settings/keys)** or **[OpenAI](https://platform.openai.com/api-keys)** API key, for spoken summaries of tables and cards.
 
 ## **🚀 Installation**
 
-### **Option 1: Download from Releases (Recommended)**
+### **Option 1: Download from Releases**
 
-1. Go to the [Releases page](https://github.com/aedrax/elevenpage-reader/releases).
-2. Download the latest `elevenpage-reader-extension.zip` file.
+1. Go to the [Releases page](https://github.com/gdoermann/Narratable/releases).
+2. Download the latest `narratable-extension.zip` file.
 3. Extract the ZIP file to a folder on your computer.
-4. Open Chrome and navigate to `chrome://extensions`.
-5. Toggle **Developer mode** in the top right corner.
-6. Click the **Load unpacked** button.
-7. Select the extracted folder.
-8. The extension icon should now appear in your browser toolbar.
+4. Open `chrome://extensions`.
+5. Turn on **Developer mode** in the top right corner.
+6. Click **Load unpacked** and select the extracted folder.
 
-### **Option 2: Build from Source (For Developers)**
+### **Option 2: Build from Source**
 
-1. **Clone or Download** this repository to your local machine.  
-2. **Install dependencies and build:**
+1. Clone this repository.
+2. Install dependencies and build:
    ```bash
    npm install
    npm run build
    ```
-3. Open Chrome and navigate to `chrome://extensions`.
-4. Toggle **Developer mode** in the top right corner.  
-5. Click the **Load unpacked** button.  
-6. Select the root folder of this project.  
-7. The extension icon should now appear in your browser toolbar.
-
-### **Development**
-
-For development with auto-rebuild on changes:
-```bash
-npm run build:watch
-```
-
-Run tests:
-```bash
-npm test
-```
+3. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select the root folder of this project.
 
 ## **⚙️ Configuration**
 
-1. Click the **ElevenPage Reader icon** in your toolbar to open the popup.  
-2. Go to the **Settings** tab (gear icon).  
-3. Paste your **ElevenLabs API Key**.  
-4. Click **Save**. The extension will immediately fetch and populate your available voices.
+Click the **Narratable** icon in your toolbar to open the popup.
 
-## **📖 Usage Guide**
+1. Paste your **ElevenLabs API key** and click **Save**. The key collapses to a **Saved** row; click **Change** to replace it.
+2. Pick a **Voice** and a **Model**. The default model is Eleven Flash v2.5.
+3. For summaries, choose a provider under **Summaries of tables and cards**, paste that provider's key and click **Save**. The **Model** list then loads from the provider. If the provider refuses the key, or a summary fails, the reason shows in the popup and the section is read as written.
+4. **Show player on page load** and **Continue to next paragraph** are on by default.
 
-### **Floating Player Controls**
+## **📖 Usage**
 
-When you visit a page with readable content, a floating player appears with these controls:
+* **Read the page:** Click **Read page** in the popup, press **Alt+Shift+P**, or open the player tab on the right edge and press play. Reading starts at your selection, at the paragraph where you last stopped, or at the top.
+* **Jump to a paragraph:** Hover any block of text and click the play button that appears beside it.
+* **Read a selection:** Select text, then click the button that appears, or right-click and choose **Read selection aloud**.
 
-* **Skip Previous (⏮):** Go to previous paragraph, or restart current if more than 3 seconds in
-* **Play/Pause (▶/⏸):** Toggle playback
-* **Skip Next (⏭):** Advance to next paragraph
-* **Stop (⏹):** Stop playback completely
-* **Speed:** Dropdown to adjust playback speed (0.5x - 3.0x)
+| Shortcut | Action |
+| --- | --- |
+| Alt+Shift+P | Play or pause |
+| Alt+Shift+O | Stop |
+| Alt+Shift+, | Back 10 seconds |
+| Alt+Shift+. | Forward 10 seconds |
 
-### **Paragraph Jumping**
+Change shortcuts, or bind previous and next paragraph, at `chrome://extensions/shortcuts`.
 
-When viewing a web page:
+## **🔒 What is sent where**
 
-1. Hover your mouse over any block of text.  
-2. A small **Play icon** (▶) will appear to the left of the paragraph.  
-3. Click the icon. If audio is already playing, it will stop and immediately restart from this new paragraph.
+* **ElevenLabs** receives the text of each paragraph to turn it into audio.
+* **Anthropic or OpenAI**, only when you save a key for one of them, receives each table or card group with up to 400 characters of the text before it. Ordinary paragraphs are never sent. A key is only ever sent to the provider it was saved for.
+* Keys, settings, cached audio and cached summaries stay in your browser. Incognito tabs are not cached to disk.
 
 ## **🏗️ Technical Architecture**
 
-This extension uses **Manifest V3**.
+The extension uses **Manifest V3**.
 
-* `src/content/`: Content scripts for DOM parsing, text wrapping, highlighting, and the floating player UI. Bundled with esbuild.
-* `src/background/service-worker.js`: Manages the ElevenLabs API calls, playback state, and audio coordination.
-* `src/popup/`: User interface for settings, voice selection, and API key management.  
-* `src/background/offscreen.js`: Handles audio playback (Service Workers cannot access Audio API directly).
+* `src/content/`: Finds readable text, tables and card groups on the page, highlights words, and runs the floating player.
+* `src/background/service-worker.js`: Calls ElevenLabs, keeps the playback state, preloads the next paragraph, and handles shortcuts and the context menu.
+* `src/background/section-transcripts.js`: Asks Anthropic or OpenAI for the spoken summary of a table or card group, and caches it.
+* `src/background/offscreen.js`: Plays the audio. Service workers cannot use the Audio API directly.
+* `lib/audio-cache.js`: Keeps audio in IndexedDB, keyed by text, voice and model.
+* `src/popup/`: Keys, voice, model, AI provider and playback settings.
 
-### **Build Process**
+### **Build**
 
-The project uses esbuild to bundle the content script, service worker, and popup:
+esbuild bundles the content script, service worker and popup:
 
 ```bash
 npm run build        # One-time build
-npm run build:watch  # Watch mode for development
+npm run build:watch  # Rebuild on changes
+npm test             # Run the tests
 ```
-
-Entry points:
 
 * `src/content/content-entry.js` -> `dist/content-entry.js`
 * `src/background/service-worker.js` -> `dist/service-worker.js`
 * `src/popup/popup.js` -> `dist/popup.js`
 
-Shared constants (message types, storage keys) live in `src/shared/constants.js` and are bundled into each entry.
+### **Highlighting**
 
-### **A Note on Highlighting**
-
-To achieve word-level highlighting, the extension requests `with_timestamps=true` from ElevenLabs. The returned JSON data maps character indices to time. The Content Script uses this map to toggle CSS classes on specific word spans in sync with the audio's `currentTime`.
+The extension asks ElevenLabs for audio with timestamps. The timestamps map each character to a time, and the content script highlights the matching word and sentence as the audio plays. A summarized section has no word timing on the page, so the whole section is highlighted instead.
 
 ## **📦 Project Structure**
 
 ```
-.  
-├── manifest.json       # Extension configuration  
+.
+├── manifest.json       # Extension configuration
 ├── esbuild.config.js   # Build configuration
-├── icons/              # App icons  
-├── src/  
-│   ├── background/     # Service worker logic (API calls, audio coordination)  
-│   ├── content/        # DOM manipulation, highlighting, floating player (bundled)  
-│   ├── popup/          # UI for the extension window  
-│   └── styles/         # CSS for highlights and floating player  
-├── lib/                # Utility scripts (API wrappers, storage)
-├── dist/               # Bundled output (generated by build)
-├── tests/              # Test files
-└── README.md
+├── icons/              # App icons
+├── src/
+│   ├── background/     # Service worker, AI summaries, offscreen audio
+│   ├── content/        # Page parsing, highlighting, floating player
+│   ├── popup/          # Extension popup
+│   ├── shared/         # Message types and storage keys
+│   └── styles/         # CSS for highlights and the player
+├── lib/                # ElevenLabs API, storage and audio cache
+├── dist/               # Bundled output (generated by the build)
+└── tests/              # Vitest tests
 ```
 
 ## **🔄 CI/CD**
 
-This project uses GitHub Actions for continuous integration:
+[![Build Extension](https://github.com/gdoermann/Narratable/actions/workflows/build.yml/badge.svg)](https://github.com/gdoermann/Narratable/actions/workflows/build.yml)
 
-[![Build Extension](https://github.com/aedrax/elevenpage-reader/actions/workflows/build.yml/badge.svg)](https://github.com/aedrax/elevenpage-reader/actions/workflows/build.yml)
+On every push and pull request to `main`, GitHub Actions installs dependencies, builds the extension with esbuild, runs the tests with Vitest, and uploads the built extension.
 
-On every push and pull request to `main`:
-- Dependencies are installed
-- Extension is built with esbuild
-- Tests are run with Vitest
-- Build artifacts are uploaded and available for download
+## **🌱 Origin**
+
+Narratable started as a fork of [ElevenPage Reader](https://github.com/aedrax/ElevenPage-Reader) by Paul Sorensen, used under the MIT License. It has since added table and card reading, AI summaries, an audio cache, keyboard shortcuts, a context menu, a model picker and skip rules.
 
 ## **🤝 Contributing**
 
-Contributions are welcome!
-
-1. Fork the project.  
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`).
-3. Commit your changes.  
-4. Push to the branch.  
-5. Open a Pull Request.
-
-The CI pipeline will automatically build and test your changes.
+Contributions are welcome. Fork the project, create a feature branch, commit your changes and open a pull request.
 
 ## **📄 License**
 
-Distributed under the MIT License. See `LICENSE` for more information.
-
----
-
-**Disclaimer:** This project is not affiliated with ElevenLabs. It is a third-party client using their public API. Usage of the API will incur costs against your ElevenLabs quota.
+MIT. See [LICENSE](LICENSE).

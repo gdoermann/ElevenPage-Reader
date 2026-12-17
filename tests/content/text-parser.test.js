@@ -18,7 +18,8 @@ import {
   splitIntoWords,
   getTextContent,
   escapeHtml,
-  paragraphIndexAt
+  paragraphIndexAt,
+  sectionOf
 } from '../../src/content/text-parser.js';
 
 /**
@@ -394,6 +395,35 @@ describe('tables and loose text', () => {
         'Option: B. One workflow per operation; A router case calls: The same Lead Writeback for every CRM.',
       'After.'
     ]);
+  });
+
+  it('marks tables and card groups so they can be summarized', () => {
+    const html = `<main><p>Intro.</p>${card('2', 'CRMs on the new flow', 'Still on the old path')}${table}</main>`;
+
+    expect(parsePageContent(doc(html)).paragraphs.map(p => p.kind)).toEqual([undefined, 'group', 'table']);
+  });
+
+  it('leaves prose outside paragraphs unmarked, so it is never summarized', () => {
+    const prose = 'This long sentence sits in a plain div instead of a paragraph element and should be read as written. '.repeat(3);
+    const html = `<main><div>${prose}</div><div><span style="display:block">Short line one</span><span style="display:block">Two words</span></div></main>`;
+
+    expect(parsePageContent(doc(html)).paragraphs.map(p => p.kind)).toEqual([undefined, undefined]);
+  });
+
+  it('gives no nearby text when the section sits inside the paragraph before it', () => {
+    const { paragraphs } = parsePageContent(doc(`<main><div data-node-view-content="">Before text. ${table} After text.</div></main>`));
+
+    expect(sectionOf(paragraphs, 1)).toEqual({ kind: 'table', context: '' });
+  });
+
+  it('describes a table or card group with the text just before it', () => {
+    const intro = 'Which option should we pick? '.repeat(20).trim();
+    const { paragraphs } = parsePageContent(doc(`<main><p>${intro}</p>${table}<p>After.</p></main>`));
+
+    expect(sectionOf(paragraphs, 0)).toBeUndefined();
+    expect(sectionOf(paragraphs, 2)).toBeUndefined();
+    expect(sectionOf(paragraphs, 1)).toEqual({ kind: 'table', context: intro.slice(-400) });
+    expect(sectionOf(paragraphs.slice(1), 0)).toEqual({ kind: 'table', context: '' });
   });
 
   it('reads a table without headers cell by cell, row by row', () => {

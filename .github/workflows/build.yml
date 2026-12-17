@@ -32,7 +32,7 @@ jobs:
       - name: Upload extension artifact
         uses: actions/upload-artifact@v4
         with:
-          name: elevenpage-reader-extension
+          name: narratable-extension
           path: |
             manifest.json
             dist/

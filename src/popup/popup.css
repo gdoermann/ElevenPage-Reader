@@ -1,4 +1,4 @@
-/* ElevenPage Reader - Popup Styles */
+/* Narratable - Popup Styles */
 
 :root {
   color-scheme: light dark;
@@ -146,11 +146,14 @@ body {
 }
 
 #toggle-key-visibility .eye-closed,
-#toggle-key-visibility[aria-pressed="true"] .eye-open {
+#toggle-key-visibility[aria-pressed="true"] .eye-open,
+#toggle-ai-key-visibility .eye-closed,
+#toggle-ai-key-visibility[aria-pressed="true"] .eye-open {
   display: none;
 }
 
-#toggle-key-visibility[aria-pressed="true"] .eye-closed {
+#toggle-key-visibility[aria-pressed="true"] .eye-closed,
+#toggle-ai-key-visibility[aria-pressed="true"] .eye-closed {
   display: block;
 }
 
@@ -396,4 +399,28 @@ button:disabled {
 
 #show-player-btn {
   align-self: flex-start;
+}
+
+/* AI summaries */
+
+.ai-section > select {
+  width: 100%;
+}
+
+.ai-fields[hidden] {
+  display: none;
+}
+
+.ai-fields {
+  margin-top: 8px;
+}
+
+.ai-fields > .field-label {
+  margin-top: 10px;
+}
+
+.hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
 }
