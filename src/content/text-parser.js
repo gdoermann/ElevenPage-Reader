@@ -140,7 +140,24 @@ const HIDDEN_SELECTOR = [
 // Text inside these is never read, even when it sits within a paragraph
 const SKIPPED_SELECTOR = [HIDDEN_SELECTOR, ...EXCLUDED_SELECTORS].join(', ');
 
+// Tables with data, as opposed to tables used only to lay out a page
+const DATA_TABLE_SELECTOR = 'table:not([role="presentation"]):not([role="none"])';
+
+// Controls such as a table's Filter and Sort buttons are not content
+const CONTROL_SELECTOR = [
+  'button', 'input', 'select', 'textarea', '[role="button"]', '[role="tab"]',
+  '[role="tablist"]', '[role="menu"]', '[role="menuitem"]', '[role="toolbar"]'
+].join(', ');
+
+// Loose text, such as the lines of a metric card, is read only inside the
+// page's main content, so menus and sidebars stay quiet
+const CONTENT_ROOT_SELECTOR = 'article, main, [role="main"]';
+
+// Loose text shorter than this is a label, not something to read
+const MIN_LOOSE_WORDS = 3;
+
 const TEXT_NODE = 3;
+const SHOW_ELEMENT = 1;
 const SHOW_TEXT = 4;
 const START_TO_START = 0;
 const END_TO_END = 2;
@@ -161,16 +178,31 @@ function rangeForElement(element) {
  * each character of that text lives in the DOM. Highlighting uses the
  * positions to build ranges without modifying the page.
  * @param {Range} range
+ * @param {Object} [options]
+ * @param {string} [options.skip] - more selectors whose text is not read
+ * @param {boolean} [options.breakBetweenBlocks] - end a sentence where a new block starts
+ * @param {boolean} [options.visibleOnly] - leave out text the page does not draw
+ * @param {Element} [options.within] - the unit the range belongs to: skipped
+ *   elements inside it are left out even when the range starts deeper
  * @returns {{text: string, positions: Array<{node: Text, offset: number}>}}
  */
-function buildTextIndex(range) {
+function buildTextIndex(range, { skip = null, breakBetweenBlocks = false, visibleOnly = false, within = null } = {}) {
   const root = range.commonAncestorContainer;
+  const boundary = within || root;
+  const skippedSelector = skip ? `${SKIPPED_SELECTOR}, ${skip}` : SKIPPED_SELECTOR;
+  const view = (root.ownerDocument || root).defaultView;
+  const holders = new Map();
+  const rendered = new Map();
+  let lastHolder = null;
   const nodes = [];
   if (root.nodeType === TEXT_NODE) {
     nodes.push(root);
   } else {
-    const walker = root.ownerDocument.createTreeWalker(root, SHOW_TEXT);
-    while (walker.nextNode()) nodes.push(walker.currentNode);
+    const walker = root.ownerDocument.createTreeWalker(root, SHOW_TEXT | SHOW_ELEMENT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.nodeType === TEXT_NODE || node.tagName === 'BR') nodes.push(node);
+    }
   }
 
   const chars = [];
@@ -179,11 +211,31 @@ function buildTextIndex(range) {
 
   for (const node of nodes) {
     if (!range.intersectsNode(node)) continue;
-    const skipped = node.parentElement && node.parentElement.closest(SKIPPED_SELECTOR);
-    if (skipped && root.contains(skipped)) {
-      // Keep the words on either side of a skipped code block or menu apart
-      if (chars.length > 0 && !pendingSpace) pendingSpace = { node, offset: 0 };
+    if (node.nodeType !== TEXT_NODE) {
+      // A line break separates words even with no space around it
+      if (chars.length > 0 && !pendingSpace) pendingSpace = positions.at(-1);
       continue;
+    }
+    if (visibleOnly && !isRendered(node.parentElement, view, rendered)) continue;
+    const skipped = node.parentElement && node.parentElement.closest(skippedSelector);
+    if (skipped && boundary.contains(skipped)) {
+      // Keep the words on either side of a skipped code block or menu apart
+      if (chars.length > 0 && !pendingSpace) pendingSpace = positions.at(-1);
+      continue;
+    }
+
+    if (breakBetweenBlocks && /\S/.test(node.data)) {
+      // Lines drawn as separate blocks, such as a card's value and label,
+      // are read as separate sentences
+      const holder = blockHolder(node, root, view, holders);
+      if (lastHolder && holder !== lastHolder && chars.length > 0) {
+        if (!/[.!?:;,]/.test(chars.at(-1))) {
+          chars.push('.');
+          positions.push(positions.at(-1));
+        }
+        if (!pendingSpace) pendingSpace = { node, offset: 0 };
+      }
+      lastHolder = holder;
     }
 
     const start = node === range.startContainer ? range.startOffset : 0;
@@ -205,6 +257,47 @@ function buildTextIndex(range) {
   }
 
   return dropUnspoken(chars.join(''), positions);
+}
+
+/**
+ * Whether the page draws an element: it is not hidden, and no ancestor is
+ * display:none or visibility:hidden or collapse
+ * @param {Element|null} element
+ * @param {Window} view
+ * @param {Map<Element, boolean>} cache
+ * @returns {boolean}
+ */
+function isRendered(element, view, cache) {
+  if (!element) return true;
+  if (cache.has(element)) return cache.get(element);
+  const style = view.getComputedStyle(element);
+  const result = !element.hidden && style.display !== 'none' &&
+    style.visibility !== 'hidden' && style.visibility !== 'collapse' &&
+    isRendered(element.parentElement, view, cache);
+  cache.set(element, result);
+  return result;
+}
+
+/**
+ * The nearest element around a text node that the page draws as a block
+ * @param {Text} node
+ * @param {Node} root
+ * @param {Window} view
+ * @param {Map<Element, boolean>} cache - whether each element is inline
+ * @returns {Element|Node}
+ */
+function blockHolder(node, root, view, cache) {
+  let element = node.parentElement;
+  while (element && element !== root && root.contains(element)) {
+    if (!cache.has(element)) {
+      // Inline-level boxes, such as a currency sign beside its amount, stay on one line
+      const display = view.getComputedStyle(element).display;
+      cache.set(element, display.startsWith('inline') || display === 'contents');
+    }
+    if (!cache.get(element)) return element;
+    element = element.parentElement;
+  }
+  return root;
 }
 
 // Noise when read aloud: citation markers such as [1], [2, 3] or
@@ -304,9 +397,9 @@ function getTextContent(element) {
  * @returns {ParsedContent} Parsed content with paragraphs
  */
 function parsePageContent(doc = document) {
-  const paragraphs = innermostBlocks(doc)
-    .filter(element => !shouldExcludeElement(element))
-    .map(element => makeParagraph(element, rangeForElement(element)))
+  const units = readableUnits(doc).filter(unit => !shouldExcludeElement(unit.element));
+  const paragraphs = units
+    .map(unit => makeParagraph(unit.element, rangeForElement(unit.element), unit.indexer, unit.minWords))
     .filter(Boolean);
 
   return { paragraphs };
@@ -314,58 +407,325 @@ function parsePageContent(doc = document) {
 
 /**
  * Parses the text inside a range, such as the user's selection, into one
- * paragraph per block it covers, each clipped to the range
+ * paragraph per block it covers, each clipped to the range. A table the
+ * range touches is read whole.
  * @param {Document} doc
  * @param {Range} range
  * @returns {ParsedContent}
  */
 function parseRange(doc, range) {
-  const blocks = innermostBlocks(doc).filter(element => range.intersectsNode(element));
+  const units = readableUnits(doc).filter(unit => range.intersectsNode(unit.element));
 
-  if (blocks.length === 0) {
+  if (units.length === 0) {
     const container = range.commonAncestorContainer;
     const element = container.nodeType === TEXT_NODE ? container.parentElement : container;
     const paragraph = makeParagraph(element, range.cloneRange());
     return { paragraphs: paragraph ? [paragraph] : [] };
   }
 
-  const paragraphs = blocks.map(element => {
-    const clipped = rangeForElement(element);
-    if (range.compareBoundaryPoints(START_TO_START, clipped) > 0) {
-      clipped.setStart(range.startContainer, range.startOffset);
-    }
-    if (range.compareBoundaryPoints(END_TO_END, clipped) < 0) {
-      clipped.setEnd(range.endContainer, range.endOffset);
-    }
-    return makeParagraph(element, clipped);
-  }).filter(Boolean);
+  const paragraphs = units
+    .map(unit => makeParagraph(unit.element, clipRange(rangeForElement(unit.element), range), unit.indexer))
+    .filter(Boolean);
 
   return { paragraphs };
 }
 
 /**
+ * Narrows a range to the part that lies inside another range
+ * @param {Range} inner - changed in place
+ * @param {Range} outer
+ * @returns {Range} inner
+ */
+function clipRange(inner, outer) {
+  if (outer.compareBoundaryPoints(START_TO_START, inner) > 0) {
+    inner.setStart(outer.startContainer, outer.startOffset);
+  }
+  if (outer.compareBoundaryPoints(END_TO_END, inner) < 0) {
+    inner.setEnd(outer.endContainer, outer.endOffset);
+  }
+  return inner;
+}
+
+/**
+ * Everything on the page that is read as one paragraph, in document order:
+ * text blocks, data tables, and loose text such as metric cards
+ * @param {Document} doc
+ * @returns {Array<{element: Element, indexer?: Function, minWords?: number}>}
+ */
+function readableUnits(doc) {
+  const view = doc.defaultView;
+  const rendered = new Map();
+  const units = [
+    ...innermostBlocks(doc).map(element => ({
+      element,
+      // A table inside a text block is read on its own, after the block's prose
+      indexer: range => buildTextIndex(range, { within: element, skip: element.querySelector(DATA_TABLE_SELECTOR) ? DATA_TABLE_SELECTOR : null })
+    })),
+    ...dataTables(doc, view, rendered).map(table => ({
+      element: table,
+      indexer: range => buildTableIndex(table, range)
+    })),
+    ...looseRegions(doc, view, rendered).map(element => ({
+      element,
+      indexer: range => buildTextIndex(range, { within: element, skip: CONTROL_SELECTOR, breakBetweenBlocks: true, visibleOnly: true }),
+      minWords: MIN_LOOSE_WORDS
+    }))
+  ];
+  return units.sort((a, b) =>
+    a.element.compareDocumentPosition(b.element) & a.element.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+  );
+}
+
+/**
  * Blocks in document order, skipping any block that contains another so
- * nested blocks are not read twice. Document order keeps paragraph indices
- * correct for the auto-continue and skip features.
+ * nested blocks are not read twice. Blocks inside a data table are left to
+ * the table. Document order keeps paragraph indices correct for the
+ * auto-continue and skip features.
  * @param {Document} doc
  * @returns {HTMLElement[]}
  */
 function innermostBlocks(doc) {
   return [...doc.querySelectorAll(BLOCK_SELECTOR)]
-    .filter(element => !element.querySelector(BLOCK_SELECTOR));
+    .filter(element => !element.closest(DATA_TABLE_SELECTOR))
+    .filter(element => [...element.querySelectorAll(BLOCK_SELECTOR)].every(inner => inner.closest(DATA_TABLE_SELECTOR)));
+}
+
+/**
+ * Outermost data tables that are shown and are not part of a menu or other control
+ * @param {Document} doc
+ * @param {Window} view
+ * @param {Map<Element, boolean>} rendered - cache for isRendered
+ * @returns {HTMLTableElement[]}
+ */
+function dataTables(doc, view, rendered) {
+  return [...doc.querySelectorAll(DATA_TABLE_SELECTOR)]
+    .filter(table => !table.parentElement?.closest(DATA_TABLE_SELECTOR))
+    .filter(table => !table.closest(`${SKIPPED_SELECTOR}, ${CONTROL_SELECTOR}`))
+    .filter(table => isRendered(table, view, rendered));
+}
+
+/**
+ * Containers of text that sits outside any block or table inside the main
+ * content, such as metric cards. Each is the largest container that holds
+ * no block or table, so a row of cards reads as one paragraph. Text that
+ * sits directly beside paragraphs is not collected.
+ * @param {Document} doc
+ * @param {Window} view
+ * @param {Map<Element, boolean>} rendered - cache for isRendered
+ * @returns {Element[]}
+ */
+function looseRegions(doc, view, rendered) {
+  const roots = [...doc.querySelectorAll(CONTENT_ROOT_SELECTOR)]
+    .filter(root => !root.parentElement?.closest(CONTENT_ROOT_SELECTOR));
+  const units = `${BLOCK_SELECTOR}, ${DATA_TABLE_SELECTOR}`;
+  const holdsContent = element => element.matches(units) || element.querySelector(units) !== null;
+  const ignored = `${SKIPPED_SELECTOR}, ${CONTROL_SELECTOR}, ${units}`;
+  const regions = [];
+
+  for (const root of roots) {
+    const walker = doc.createTreeWalker(root, SHOW_TEXT);
+    let last = null;
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const parent = node.parentElement;
+      // Text arrives in document order, so the text of one region is consecutive
+      if (!parent || parent === root || (last && last.contains(parent))) continue;
+      if (!/\S/.test(node.data)) continue;
+      if (parent.closest(ignored) || holdsContent(parent) || !isRendered(parent, view, rendered)) continue;
+      let region = parent;
+      while (region.parentElement !== root && !holdsContent(region.parentElement)) {
+        region = region.parentElement;
+      }
+      regions.push(region);
+      last = region;
+    }
+  }
+  return regions;
+}
+
+/**
+ * Places each cell on a grid of columns, so cells that span rows or
+ * columns push later cells to the right column
+ * @param {HTMLTableRowElement[]} rows
+ * @returns {{grid: HTMLTableCellElement[][], placed: Array<Array<{cell: HTMLTableCellElement, column: number}>>}}
+ */
+function tableGrid(rows) {
+  const grid = rows.map(() => []);
+  const placed = rows.map((row, r) => {
+    // A cell never spans past its own thead, tbody or tfoot
+    let groupEnd = r + 1;
+    while (groupEnd < rows.length && rows[groupEnd].parentElement === row.parentElement) groupEnd++;
+    const cells = [];
+    let column = 0;
+    for (const cell of row.cells) {
+      while (grid[r][column]) column++;
+      cells.push({ cell, column });
+      const rowSpan = Math.min(cell.rowSpan > 0 ? cell.rowSpan : Infinity, groupEnd - r);
+      const colSpan = Math.max(1, cell.colSpan || 1);
+      for (let dr = 0; dr < rowSpan; dr++) {
+        for (let dc = 0; dc < colSpan; dc++) grid[r + dr][column + dc] = cell;
+      }
+      column += colSpan;
+    }
+    return cells;
+  });
+  return { grid, placed };
+}
+
+/**
+ * Reads a data table row by row. Each cell is named by its column header,
+ * as in "Option: A; Cost: Low." A table without headers reads its cells in
+ * order. Every character keeps a DOM position, so word highlighting lands
+ * on the header or cell it came from. Only cells inside the range are read,
+ * and a header names a cell only when the range covers the header too.
+ * @param {HTMLTableElement} table
+ * @param {Range} [range] - defaults to the whole table
+ * @returns {{text: string, positions: Array<{node: Text, offset: number}>}}
+ */
+function buildTableIndex(table, range = rangeForElement(table)) {
+  const chars = [];
+  const positions = [];
+  const indexOf = element => buildTextIndex(clipRange(rangeForElement(element), range), {
+    within: table, skip: CONTROL_SELECTOR, breakBetweenBlocks: true, visibleOnly: true
+  });
+  const append = index => {
+    for (let i = 0; i < index.text.length; i++) {
+      chars.push(index.text[i]);
+      positions.push(index.positions[i]);
+    }
+  };
+  const literal = text => {
+    for (const ch of text) {
+      chars.push(ch);
+      positions.push(positions.at(-1));
+    }
+  };
+  const view = table.ownerDocument.defaultView;
+  const rendered = new Map();
+  const shown = element => {
+    const skipped = element.closest(SKIPPED_SELECTOR);
+    return !(skipped && table.contains(skipped)) && isRendered(element, view, rendered);
+  };
+
+  const rows = [...table.rows];
+  const { grid, placed } = tableGrid(rows);
+  let headerRows = 0;
+  if (table.tHead && table.tHead.rows.length > 0) {
+    while (headerRows < rows.length && table.tHead.contains(rows[headerRows])) headerRows++;
+  } else if (rows.length > 1 && [...rows[0].cells].every(cell => cell.tagName === 'TH')) {
+    headerRows = 1;
+  }
+  const headerCells = headerRows > 0 ? grid[headerRows - 1] : [];
+  const headerIndexes = new Map();
+  const headerFor = column => {
+    const cell = headerCells[column];
+    if (!cell || !range.intersectsNode(cell) || !shown(cell)) return null;
+    if (!headerIndexes.has(cell)) headerIndexes.set(cell, indexOf(cell));
+    return headerIndexes.get(cell);
+  };
+
+  if (table.caption && range.intersectsNode(table.caption) && shown(table.caption)) {
+    const caption = indexOf(table.caption);
+    if (caption.text) {
+      append(caption);
+      if (!/[.!?]$/.test(chars.at(-1))) literal('.');
+    }
+  }
+
+  const readRows = (from, to, labelled) => {
+    let read = false;
+    for (let r = from; r < to; r++) {
+      if (!range.intersectsNode(rows[r]) || !shown(rows[r])) continue;
+      read = readRow(r, labelled) || read;
+    }
+    return read;
+  };
+  const readRow = (r, labelled) => {
+    let rowStarted = false;
+    for (const { cell, column } of placed[r]) {
+      if (!range.intersectsNode(cell) || !shown(cell)) continue;
+      const index = indexOf(cell);
+      if (!index.text) continue;
+      const header = labelled ? headerFor(column) : null;
+      const label = header && header.text && header.text !== index.text ? header : null;
+      if (rowStarted) {
+        literal(/[.!?]$/.test(chars.at(-1)) ? ' ' : label ? '; ' : ', ');
+      } else if (chars.length > 0) {
+        literal(' ');
+      }
+      if (label) {
+        append(label);
+        literal(': ');
+      }
+      append(index);
+      rowStarted = true;
+    }
+    if (rowStarted && !/[.!?]$/.test(chars.at(-1))) literal('.');
+    return rowStarted;
+  };
+
+  // A selection of headers alone reads those headers
+  if (!readRows(headerRows, rows.length, true)) readRows(0, headerRows, false);
+
+  return { text: chars.join(''), positions };
+}
+
+/**
+ * Ranges for characters [start, end) of an indexed text. The text is split
+ * wherever page text that is not part of it lies between two characters,
+ * so a highlight never covers the rows between a table row and its
+ * headers, or a skipped button or table.
+ * @param {{positions: Array<{node: Text, offset: number}>}} index
+ * @param {number} start
+ * @param {number} end
+ * @returns {Range[]}
+ */
+function rangesFromIndex(index, start, end) {
+  if (start < 0 || end > index.positions.length || start >= end) return [];
+  const included = new Set(index.positions.slice(start, end).map(p => p.node));
+  // A range runs forward only, so text that steps back, such as a header
+  // named after its cell, starts a new range
+  const breaksBetween = (a, b) => {
+    if (!(a.compareDocumentPosition(b) & a.DOCUMENT_POSITION_FOLLOWING)) return true;
+    const walker = a.ownerDocument.createTreeWalker(a.ownerDocument, SHOW_TEXT);
+    walker.currentNode = a;
+    while (walker.nextNode() && walker.currentNode !== b) {
+      if (!included.has(walker.currentNode) && /\S/.test(walker.currentNode.data)) return true;
+    }
+    return false;
+  };
+  const ranges = [];
+  let runStart = start;
+  for (let i = start + 1; i <= end; i++) {
+    const node = index.positions[i]?.node;
+    const previous = index.positions[i - 1].node;
+    if (i === end || (node !== previous && breaksBetween(previous, node))) {
+      ranges.push(rangeFromIndex(index, runStart, i));
+      runStart = i;
+    }
+  }
+  return ranges.filter(Boolean);
 }
 
 /**
  * @param {HTMLElement} element
  * @param {Range} range
+ * @param {Function} [indexer] - builds the text index for the range
+ * @param {number} [minWords] - fewer words than this read as nothing
  * @returns {Paragraph|null} null when the range holds no readable text
  */
-function makeParagraph(element, range) {
-  const { text } = buildTextIndex(range);
-  if (!text) {
+function makeParagraph(element, range, indexer = buildTextIndex, minWords = 1) {
+  const { text } = indexer(range);
+  if (!text || splitIntoWords(text).length < minWords) {
     return null;
   }
-  return { element, range, text, sentences: parseSentences(text) };
+  return {
+    element,
+    range,
+    text,
+    sentences: parseSentences(text),
+    buildIndex: () => indexer(range)
+  };
 }
 
 /**
@@ -480,7 +840,11 @@ function getParagraphText(paragraph) {
  */
 function paragraphIndexAt(paragraphs, node) {
   if (!node || paragraphs.length === 0) return 0;
-  const inside = paragraphs.findIndex(p => p.element.contains(node));
+  // A table inside an editor block belongs to the table, not the block
+  let inside = -1;
+  paragraphs.forEach((p, i) => {
+    if (p.element.contains(node) && (inside === -1 || paragraphs[inside].element.contains(p.element))) inside = i;
+  });
   if (inside !== -1) return inside;
   const next = paragraphs.findIndex(
     p => node.compareDocumentPosition(p.element) & node.DOCUMENT_POSITION_FOLLOWING
@@ -493,7 +857,9 @@ export {
   parsePageContent,
   parseRange,
   buildTextIndex,
+  buildTableIndex,
   rangeFromIndex,
+  rangesFromIndex,
   rangeForElement,
   getFullText,
   getParagraphText,

@@ -54,6 +54,47 @@ describe('HighlightManager', () => {
     expect(document.body.innerHTML).toBe(before);
   });
 
+  it('highlights a table word on its header or cell', () => {
+    const { highlightManager, parsedContent } = setup(
+      '<table><thead><tr><th>Plan</th><th>Cost</th></tr></thead><tbody><tr><td>Basic tier</td><td>Low</td></tr></tbody></table>'
+    );
+    expect(parsedContent.paragraphs[0].text).toBe('Plan: Basic tier; Cost: Low.');
+
+    highlightManager.highlightWord(0, 0, 0);
+    expect(highlighted(WORD_HIGHLIGHT_NAME)).toEqual(['Plan']);
+
+    highlightManager.highlightWord(0, 0, 2);
+    expect(highlighted(WORD_HIGHLIGHT_NAME)).toEqual(['tier']);
+  });
+
+  it('highlights a table row without the rows before it', () => {
+    const { highlightManager, parsedContent } = setup(
+      '<table><thead><tr><th>Item</th><th>Price</th></tr></thead><tbody><tr><td>Apple</td><td>Five</td></tr><tr><td>Pear</td><td>Six</td></tr></tbody></table>'
+    );
+    expect(parsedContent.paragraphs[0].sentences.map(s => s.text)).toEqual(['Item: Apple; Price: Five.', 'Item: Pear; Price: Six.']);
+
+    highlightManager.highlightSentence(0, 1);
+
+    const ranges = highlighted(SENTENCE_HIGHLIGHT_NAME).join('|');
+    expect(ranges).toContain('Pear');
+    expect(ranges).toContain('Six');
+    expect(ranges).not.toContain('Apple');
+    expect(ranges).not.toContain('Five');
+  });
+
+  it('leaves skipped content between highlighted words unhighlighted', () => {
+    const { highlightManager, parsedContent } = setup(
+      '<div data-node-view-content="">Before <table><tr><td>Apple</td></tr></table> after.</div><table><tr><td>Left <button>Sort</button> Right</td></tr></table>'
+    );
+    expect(parsedContent.paragraphs.map(p => p.text)).toEqual(['Before after.', 'Apple.', 'Left Right.']);
+
+    highlightManager.highlightSentence(0, 0);
+    expect(highlighted(SENTENCE_HIGHLIGHT_NAME).join('|')).not.toContain('Apple');
+
+    highlightManager.highlightSentence(2, 0);
+    expect(highlighted(SENTENCE_HIGHLIGHT_NAME).join('|')).not.toContain('Sort');
+  });
+
   it('keeps exactly one word and one sentence highlighted', () => {
     const { highlightManager } = setup('<p>One two. Three four.</p>');
 
