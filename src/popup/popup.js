@@ -1,4 +1,4 @@
-// ElevenPage Reader - Popup UI
+// Narratable - Popup UI
 // Extension popup for settings and controls
 
 import { MessageType, PlaybackStatus, STORAGE_KEYS, DEFAULTS, AI_DEFAULT_MODELS } from '../shared/constants.js';
@@ -419,7 +419,7 @@ class PopupController {
     try {
       stored = await chrome.storage.local.get([STORAGE_KEYS.SELECTED_MODEL_ID]);
     } catch (error) {
-      console.warn('ElevenPage Reader: could not read the saved model', error);
+      console.warn('Narratable: could not read the saved model', error);
       return;
     }
     if (request !== this.modelRequest) return;

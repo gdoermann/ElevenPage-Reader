@@ -1,5 +1,5 @@
 /**
- * Icon Generator for ElevenPage Reader
+ * Icon Generator for Narratable
  * 
  * This script generates PNG icons for the Chrome extension.
  * Run with: node icons/generate-icons.js

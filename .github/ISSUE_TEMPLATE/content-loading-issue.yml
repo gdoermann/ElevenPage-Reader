@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping improve ElevenPage Reader! Please provide details about the website where content isn't loading correctly.
+        Thanks for helping improve Narratable! Please provide details about the website where content isn't loading correctly.
 
   - type: input
     id: url
