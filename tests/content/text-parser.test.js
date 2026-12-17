@@ -495,6 +495,41 @@ describe('tables and loose text', () => {
     expect(parse(`<main>${cell}${money}</main>`)).toEqual(['Left Right.', 'Savings. $100 in total']);
   });
 
+  it('reads no hidden row when a selection inside an editor block covers a table', () => {
+    const rows = '<tr><td>Apple</td><td>Five</td></tr><tr aria-hidden="true"><td>HIDDEN</td><td>Zero</td></tr><tr><td>Pear</td><td>Six</td></tr>';
+    const page = doc(`<main><div data-node-view-content="">Before. <table>${rows}</table> After.</div></main>`);
+
+    expect(select(page, cellText(page, 'Apple'), 0, cellText(page, 'Six'), 3)).toEqual(['Apple, Five. Pear, Six.']);
+  });
+
+  it('reads a selected header when no body cell is selected', () => {
+    const page = doc(`<main>${fruit}</main>`);
+    const item = cellText(page, 'Item');
+
+    expect(select(page, item, 0, item, 4)).toEqual(['Item.']);
+  });
+
+  it('keeps a row span inside its own row group', () => {
+    const groups = '<table><thead><tr><th>Name</th><th>Price</th></tr></thead><tbody><tr><td rowspan="0">A</td><td>5</td></tr><tr><td>6</td></tr></tbody><tbody><tr><td>B</td><td>7</td></tr></tbody></table>';
+
+    expect(parse(`<main>${groups}</main>`)).toEqual(['Name: A; Price: 5. Price: 6. Name: B; Price: 7.']);
+  });
+
+  it('skips collapsed table rows', () => {
+    const table = '<table><tr><th>Item</th></tr><tr style="visibility:collapse"><td>Gone</td></tr><tr><td>Kept</td></tr></table>';
+
+    expect(parse(`<main>${table}</main>`)).toEqual(['Item: Kept.']);
+  });
+
+  it('finds the table, not its editor block, for a node inside the table', () => {
+    const page = doc(`<main><div data-node-view-content="">Before. ${fruit} After.</div></main>`);
+    const { paragraphs } = parsePageContent(page);
+
+    expect(paragraphs.map(p => p.text)).toEqual(['Before. After.', 'Item: Apple; Price: Five. Item: Pear; Price: Six.']);
+    expect(paragraphIndexAt(paragraphs, cellText(page, 'Apple'))).toBe(1);
+    expect(paragraphIndexAt(paragraphs, page.querySelector('[data-node-view-content]').firstChild)).toBe(0);
+  });
+
   it('parses a table with a very long cell', () => {
     const long = 'word '.repeat(40000);
 

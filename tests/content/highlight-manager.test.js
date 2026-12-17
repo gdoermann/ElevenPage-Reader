@@ -82,6 +82,19 @@ describe('HighlightManager', () => {
     expect(ranges).not.toContain('Five');
   });
 
+  it('leaves skipped content between highlighted words unhighlighted', () => {
+    const { highlightManager, parsedContent } = setup(
+      '<div data-node-view-content="">Before <table><tr><td>Apple</td></tr></table> after.</div><table><tr><td>Left <button>Sort</button> Right</td></tr></table>'
+    );
+    expect(parsedContent.paragraphs.map(p => p.text)).toEqual(['Before after.', 'Apple.', 'Left Right.']);
+
+    highlightManager.highlightSentence(0, 0);
+    expect(highlighted(SENTENCE_HIGHLIGHT_NAME).join('|')).not.toContain('Apple');
+
+    highlightManager.highlightSentence(2, 0);
+    expect(highlighted(SENTENCE_HIGHLIGHT_NAME).join('|')).not.toContain('Sort');
+  });
+
   it('keeps exactly one word and one sentence highlighted', () => {
     const { highlightManager } = setup('<p>One two. Three four.</p>');
 
