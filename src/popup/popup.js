@@ -3,6 +3,11 @@
 
 import { MessageType, PlaybackStatus, STORAGE_KEYS, DEFAULTS, AI_DEFAULT_MODELS } from '../shared/constants.js';
 
+const AI_PROVIDER_DETAILS = {
+  anthropic: { name: 'Anthropic', keyUrl: 'https://platform.claude.com/settings/keys' },
+  openai: { name: 'OpenAI', keyUrl: 'https://platform.openai.com/api-keys' }
+};
+
 /**
  * PopupController - Manages popup UI state and interactions
  */
@@ -56,7 +61,14 @@ class PopupController {
       aiFields: document.getElementById('ai-fields'),
       aiKeyInput: document.getElementById('ai-key-input'),
       saveAiKey: document.getElementById('save-ai-key'),
-      aiModelInput: document.getElementById('ai-model-input'),
+      aiKeySummary: document.getElementById('ai-key-summary'),
+      aiKeyForm: document.getElementById('ai-key-form'),
+      changeAiKey: document.getElementById('change-ai-key'),
+      toggleAiKeyVisibility: document.getElementById('toggle-ai-key-visibility'),
+      aiKeyLabels: document.querySelectorAll('.ai-key-label'),
+      aiKeyHelp: document.getElementById('ai-key-help'),
+      aiModelSelect: document.getElementById('ai-model-select'),
+      refreshAiModels: document.getElementById('refresh-ai-models'),
       aiStatus: document.getElementById('ai-status'),
       showPlayerBtn: document.getElementById('show-player-btn'),
       shortcutsBtn: document.getElementById('shortcuts-btn')
@@ -100,7 +112,16 @@ class PopupController {
     this.elements.aiKeyInput.addEventListener('keypress', (e) => {
       if (e.key === 'Enter') this.saveAiKey();
     });
-    this.elements.aiModelInput.addEventListener('change', () => this.saveAiModel());
+    this.elements.changeAiKey.addEventListener('click', () => this.toggleAiKeyForm());
+    this.elements.toggleAiKeyVisibility.addEventListener('click', () => {
+      const show = this.elements.aiKeyInput.type === 'password';
+      this.elements.aiKeyInput.type = show ? 'text' : 'password';
+      this.elements.toggleAiKeyVisibility.setAttribute('aria-pressed', String(show));
+    });
+    this.elements.aiModelSelect.addEventListener('change', () => {
+      chrome.storage.local.set({ [STORAGE_KEYS.AI_MODEL]: this.elements.aiModelSelect.value });
+    });
+    this.elements.refreshAiModels.addEventListener('click', () => this.loadAiModels());
 
     // Show player button
     this.elements.showPlayerBtn.addEventListener('click', () => this.showPlayer());
@@ -120,13 +141,17 @@ class PopupController {
         STORAGE_KEYS.AI_PROVIDER,
         STORAGE_KEYS.AI_API_KEY,
         STORAGE_KEYS.AI_KEY_PROVIDER,
-        STORAGE_KEYS.AI_MODEL
+        STORAGE_KEYS.AI_MODEL,
+        STORAGE_KEYS.AI_LAST_ERROR
       ]);
 
       const aiProvider = result[STORAGE_KEYS.AI_PROVIDER] || 'off';
       this.elements.aiProvider.value = aiProvider;
-      this.elements.aiModelInput.value = result[STORAGE_KEYS.AI_MODEL] || '';
       this.renderAiFields(Boolean(result[STORAGE_KEYS.AI_API_KEY]) && result[STORAGE_KEYS.AI_KEY_PROVIDER] === aiProvider);
+      const lastError = result[STORAGE_KEYS.AI_LAST_ERROR];
+      if (lastError?.message && AI_DEFAULT_MODELS[aiProvider]) {
+        this.showStatus(this.elements.aiStatus, `Last summary failed: ${lastError.message}`, 'error');
+      }
 
       // Set before loadVoices so the dropdown can reselect it
       if (result[STORAGE_KEYS.SELECTED_VOICE_ID]) {
@@ -165,10 +190,71 @@ class PopupController {
    */
   renderAiFields(keySaved) {
     const provider = this.elements.aiProvider.value;
-    this.elements.aiFields.hidden = !AI_DEFAULT_MODELS[provider];
-    this.elements.aiModelInput.placeholder = AI_DEFAULT_MODELS[provider] || '';
+    const details = AI_PROVIDER_DETAILS[provider];
+    this.elements.aiFields.hidden = !details;
+    if (!details) return;
     this.elements.aiKeyInput.value = '';
-    this.elements.aiKeyInput.placeholder = keySaved ? 'Key saved. Paste a new one to replace it' : 'Paste your API key';
+    this.elements.aiKeyInput.type = 'password';
+    this.elements.toggleAiKeyVisibility.setAttribute('aria-pressed', 'false');
+    this.elements.aiKeyLabels.forEach(label => { label.textContent = `${details.name} key`; });
+    this.elements.aiKeyHelp.href = details.keyUrl;
+    this.elements.aiKeyHelp.textContent = `Get a key from ${details.name}`;
+    this.elements.aiKeySummary.hidden = !keySaved;
+    this.elements.aiKeyForm.hidden = keySaved;
+    this.elements.changeAiKey.setAttribute('aria-expanded', 'false');
+    if (keySaved) {
+      this.loadAiModels();
+    } else {
+      this.showAiModels(AI_DEFAULT_MODELS[provider]);
+    }
+  }
+
+  toggleAiKeyForm() {
+    const open = this.elements.aiKeyForm.hidden;
+    this.elements.aiKeyForm.hidden = !open;
+    this.elements.changeAiKey.setAttribute('aria-expanded', String(open));
+    if (open) this.elements.aiKeyInput.focus();
+  }
+
+  /**
+   * Fill the AI model picker; the selected model always stays listed
+   * @param {string} selected
+   * @param {Array<{id: string, name: string}>} [models] - none while the list is unknown
+   */
+  showAiModels(selected, models) {
+    const select = this.elements.aiModelSelect;
+    const option = ({ id, name }) => {
+      const element = document.createElement('option');
+      element.value = id;
+      element.textContent = name || id;
+      return element;
+    };
+    const list = models ? [...models] : [];
+    if (!list.some(({ id }) => id === selected)) list.push({ id: selected });
+    select.replaceChildren(...list.map(option));
+    select.value = selected;
+    select.disabled = !models;
+  }
+
+  /**
+   * Ask the provider which models the saved key can use. This is also the
+   * first place a wrong key shows up.
+   */
+  async loadAiModels() {
+    const request = this.aiModelRequest = (this.aiModelRequest ?? 0) + 1;
+    const provider = this.elements.aiProvider.value;
+    const stored = await chrome.storage.local.get([STORAGE_KEYS.AI_MODEL]);
+    if (request !== this.aiModelRequest) return;
+    const selected = stored[STORAGE_KEYS.AI_MODEL] || AI_DEFAULT_MODELS[provider];
+    this.showAiModels(selected);
+
+    const response = await this.sendMessage(MessageType.GET_AI_MODELS, {}).catch(error => ({ error: error.message }));
+    if (request !== this.aiModelRequest) return;
+    if (!response?.success) {
+      this.showStatus(this.elements.aiStatus, response?.error || 'Could not load models', 'error');
+      return;
+    }
+    this.showAiModels(selected, response.models);
   }
 
   async saveAiProvider() {
@@ -179,10 +265,10 @@ class PopupController {
     // A key or model for one provider must never be sent to the other
     if (AI_DEFAULT_MODELS[provider] && stored[STORAGE_KEYS.AI_API_KEY] && owner !== provider) {
       await chrome.storage.local.remove([STORAGE_KEYS.AI_API_KEY, STORAGE_KEYS.AI_KEY_PROVIDER, STORAGE_KEYS.AI_MODEL]);
-      this.elements.aiModelInput.value = '';
       keySaved = false;
     }
-    await chrome.storage.local.set({ [STORAGE_KEYS.AI_PROVIDER]: provider });
+    await chrome.storage.local.set({ [STORAGE_KEYS.AI_PROVIDER]: provider, [STORAGE_KEYS.AI_LAST_ERROR]: null });
+    this.elements.aiStatus.style.display = 'none';
     this.renderAiFields(keySaved);
   }
 
@@ -194,20 +280,11 @@ class PopupController {
     }
     await chrome.storage.local.set({
       [STORAGE_KEYS.AI_API_KEY]: key,
-      [STORAGE_KEYS.AI_KEY_PROVIDER]: this.elements.aiProvider.value
+      [STORAGE_KEYS.AI_KEY_PROVIDER]: this.elements.aiProvider.value,
+      [STORAGE_KEYS.AI_LAST_ERROR]: null
     });
-    this.renderAiFields(true);
     this.showStatus(this.elements.aiStatus, 'Key saved', 'success');
-  }
-
-  async saveAiModel() {
-    const model = this.elements.aiModelInput.value.trim();
-    this.elements.aiModelInput.value = model;
-    if (model) {
-      await chrome.storage.local.set({ [STORAGE_KEYS.AI_MODEL]: model });
-    } else {
-      await chrome.storage.local.remove([STORAGE_KEYS.AI_MODEL]);
-    }
+    this.renderAiFields(true);
   }
 
   /**

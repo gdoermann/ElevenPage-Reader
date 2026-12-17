@@ -4,7 +4,7 @@
 import { MessageType, PlaybackStatus, STORAGE_KEYS, DEFAULTS } from '../shared/constants.js';
 import { textToSpeech, getVoices, getModels } from '../../lib/elevenlabs-api.js';
 import { createAudioCache, audioCacheKey } from '../../lib/audio-cache.js';
-import { createSectionTranscriber } from './section-transcripts.js';
+import { createSectionTranscriber, listModels as listAiModels } from './section-transcripts.js';
 
 /**
  * Early threshold in seconds for skip previous behavior
@@ -149,18 +149,18 @@ async function initiatePreload(currentParagraphIndex) {
 
 let audioCache = createAudioCache();
 
-const sectionTranscriber = createSectionTranscriber({
-  storage: {
-    get: (keys) => new Promise((resolve, reject) => chrome.storage.local.get(keys, (result) => {
-      if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
-      else resolve(result ?? {});
-    })),
-    set: (items) => new Promise((resolve, reject) => chrome.storage.local.set(items, () => {
-      if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
-      else resolve();
-    }))
-  }
-});
+const localStorageArea = {
+  get: (keys) => new Promise((resolve, reject) => chrome.storage.local.get(keys, (result) => {
+    if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
+    else resolve(result ?? {});
+  })),
+  set: (items) => new Promise((resolve, reject) => chrome.storage.local.set(items, () => {
+    if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
+    else resolve();
+  }))
+};
+
+const sectionTranscriber = createSectionTranscriber({ storage: localStorageArea });
 
 // Longest a cache lookup may delay playback; a slow or stuck database counts as a miss
 const CACHE_READ_TIMEOUT_MS = 300;
@@ -788,6 +788,26 @@ async function handleGetVoices() {
 }
 
 /**
+ * The models the saved AI key can use. The key never leaves the worker.
+ * @returns {Promise<Object>}
+ */
+async function handleGetAiModels() {
+  const settings = await localStorageArea.get([
+    STORAGE_KEYS.AI_PROVIDER, STORAGE_KEYS.AI_API_KEY, STORAGE_KEYS.AI_KEY_PROVIDER
+  ]);
+  const provider = settings[STORAGE_KEYS.AI_PROVIDER];
+  const apiKey = settings[STORAGE_KEYS.AI_API_KEY];
+  if (!apiKey || settings[STORAGE_KEYS.AI_KEY_PROVIDER] !== provider) {
+    return { success: false, error: 'Save a key for this provider first' };
+  }
+  try {
+    return { success: true, models: await listAiModels({ provider, apiKey }) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+/**
  * Handle GET_MODELS message
  * @returns {Promise<Object>}
  */
@@ -1358,6 +1378,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case MessageType.GET_MODELS:
         return handleGetModels();
 
+      case MessageType.GET_AI_MODELS:
+        return handleGetAiModels();
+
       case MessageType.SET_API_KEY:
         return handleSetApiKey(message.payload);
 
@@ -1522,6 +1545,7 @@ export {
   handleStop,
   handleSetSpeed,
   handleGetState,
+  handleGetAiModels,
   handleSetAutoContinue,
   handleSetTotalParagraphs,
   handleJumpToParagraph,

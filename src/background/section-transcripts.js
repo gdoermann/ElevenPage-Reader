@@ -37,6 +37,63 @@ const EFFORT_MODELS = /^claude-(fable|mythos|opus-[5-9]|opus-4-[5-9]|sonnet-5|so
 const FALLBACK_MODELS = /^claude-(fable-5|mythos-5|opus-5|sonnet-5-5)/;
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
+const OPENAI_MODELS_URL = 'https://api.openai.com/v1/models';
+// OpenAI lists every model; only chat models can write a summary
+const OPENAI_CHAT_MODEL = /^(gpt-|chatgpt-|o\d)/;
+const OPENAI_NOT_CHAT = /(realtime|audio|tts|transcribe|search|image|embedding|instruct|moderation)/;
+
+const PROVIDER_NAMES = { anthropic: 'Anthropic', openai: 'OpenAI' };
+
+/**
+ * A short reason a person can act on
+ * @param {'anthropic'|'openai'} provider
+ * @param {number|undefined} status - HTTP status, when the provider answered
+ * @param {string} fallback
+ */
+function providerError(provider, status, fallback) {
+  const name = PROVIDER_NAMES[provider] || provider;
+  if (status === 401 || status === 403) return new Error(`${name} did not accept this key`);
+  if (status === 404) return new Error(`${name} does not offer this model to this key`);
+  if (status === 429) return new Error(`${name} is limiting requests from this key`);
+  return new Error(fallback);
+}
+
+/**
+ * The models the key can use, for the model picker
+ * @param {Object} options
+ * @param {'anthropic'|'openai'} options.provider
+ * @param {string} options.apiKey
+ * @param {typeof fetch} [options.fetchImpl]
+ * @param {(options: Object) => Anthropic} [options.createAnthropic]
+ * @returns {Promise<Array<{id: string, name: string}>>}
+ */
+async function listModels({
+  provider, apiKey,
+  fetchImpl = fetch,
+  createAnthropic = (clientOptions) => new Anthropic(clientOptions)
+}) {
+  if (provider === 'anthropic') {
+    const client = createAnthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 1 });
+    try {
+      const page = await client.models.list({ limit: 100 });
+      return page.data.map(model => ({ id: model.id, name: model.display_name || model.id }));
+    } catch (error) {
+      throw providerError(provider, error.status, error.message);
+    }
+  }
+  if (provider === 'openai') {
+    const response = await fetchImpl(OPENAI_MODELS_URL, { headers: { authorization: `Bearer ${apiKey}` } });
+    if (!response.ok) throw providerError(provider, response.status, `OpenAI answered with status ${response.status}`);
+    const { data } = await response.json();
+    return data
+      .map(model => model.id)
+      .filter(id => OPENAI_CHAT_MODEL.test(id) && !OPENAI_NOT_CHAT.test(id))
+      .sort()
+      .reverse()
+      .map(id => ({ id, name: id }));
+  }
+  throw new Error(`Unknown AI provider: ${provider}`);
+}
 
 // A summary that takes longer than this is given up, and the section read as written
 const SUMMARY_TIMEOUT_MS = 20000;
@@ -90,12 +147,18 @@ async function transcribeSection({
       messages: [{ role: 'user', content: user }],
       ...(EFFORT_MODELS.test(model) && { output_config: { effort: 'low' } })
     };
-    const response = FALLBACK_MODELS.test(model)
-      ? await client.beta.messages.create(
-        { ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' },
-        { signal }
-      )
-      : await client.messages.create(params, { signal });
+    let response;
+    try {
+      response = FALLBACK_MODELS.test(model)
+        ? await client.beta.messages.create(
+          { ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' },
+          { signal }
+        )
+        : await client.messages.create(params, { signal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      throw providerError(provider, error.status, error.message);
+    }
     if (response.stop_reason === 'refusal') {
       throw new Error('The model declined to summarize this section');
     }
@@ -123,7 +186,7 @@ async function transcribeSection({
       signal
     });
     if (!response.ok) {
-      throw new Error(`OpenAI request failed with status ${response.status}`);
+      throw providerError(provider, response.status, `OpenAI answered with status ${response.status}`);
     }
     const data = await response.json();
     const finish = data.choices?.[0]?.finish_reason;
@@ -192,6 +255,12 @@ function createSectionTranscriber({ storage, transcribe = transcribeSection, tim
     } catch (error) {
       if (signal?.aborted) throw error;
       console.warn('ElevenPage Reader: could not summarize a section, reading it as written:', error.message);
+      // Shown in the popup, so a bad key or model does not fail silently
+      try {
+        await storage.set({ [STORAGE_KEYS.AI_LAST_ERROR]: { message: error.message, at: Date.now() } });
+      } catch {
+        // Storage that cannot be read cannot hold the error either
+      }
       return { text, transcribed: false };
     }
   }
@@ -201,7 +270,8 @@ function createSectionTranscriber({ storage, transcribe = transcribeSection, tim
    */
   async function summarize(text, section, { signal, persist }) {
     const settings = await storage.get([
-      STORAGE_KEYS.AI_PROVIDER, STORAGE_KEYS.AI_API_KEY, STORAGE_KEYS.AI_KEY_PROVIDER, STORAGE_KEYS.AI_MODEL
+      STORAGE_KEYS.AI_PROVIDER, STORAGE_KEYS.AI_API_KEY, STORAGE_KEYS.AI_KEY_PROVIDER, STORAGE_KEYS.AI_MODEL,
+      STORAGE_KEYS.AI_LAST_ERROR
     ]);
     const provider = settings[STORAGE_KEYS.AI_PROVIDER];
     const apiKey = settings[STORAGE_KEYS.AI_API_KEY];
@@ -215,10 +285,21 @@ function createSectionTranscriber({ storage, transcribe = transcribeSection, tim
     if (cached) return cached;
 
     const deadline = AbortSignal.timeout(timeoutMs);
-    const spoken = await transcribe({
-      provider, apiKey, model, kind: section.kind, text, context,
-      signal: signal ? AbortSignal.any([signal, deadline]) : deadline
-    });
+    let spoken;
+    try {
+      spoken = await transcribe({
+        provider, apiKey, model, kind: section.kind, text, context,
+        signal: signal ? AbortSignal.any([signal, deadline]) : deadline
+      });
+    } catch (error) {
+      if (deadline.aborted && !signal?.aborted) {
+        throw new Error(`${PROVIDER_NAMES[provider]} took longer than ${timeoutMs / 1000} seconds`);
+      }
+      throw error;
+    }
+    if (settings[STORAGE_KEYS.AI_LAST_ERROR]) {
+      await storage.set({ [STORAGE_KEYS.AI_LAST_ERROR]: null });
+    }
 
     if (persist) {
       await store(key, spoken).catch(error => console.warn('ElevenPage Reader: could not cache a summary:', error.message));
@@ -236,5 +317,6 @@ export {
   PROMPT_VERSION,
   sectionMessages,
   transcribeSection,
+  listModels,
   createSectionTranscriber
 };

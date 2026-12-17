@@ -20,6 +20,7 @@ export const MessageType = {
   GET_STATE: 'getState',
   GET_VOICES: 'getVoices',
   GET_MODELS: 'getModels',
+  GET_AI_MODELS: 'getAiModels',
 
   // Settings
   SET_API_KEY: 'setApiKey',
@@ -68,6 +69,8 @@ export const STORAGE_KEYS = {
   AI_API_KEY: 'aiApiKey',
   // The provider the saved key belongs to
   AI_KEY_PROVIDER: 'aiKeyProvider',
+  // { message, at } from the last summary that failed, or null
+  AI_LAST_ERROR: 'aiLastError',
   AI_MODEL: 'aiModel'
 };
 

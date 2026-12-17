@@ -3082,6 +3082,23 @@ describe('AI summaries for tables and cards', () => {
     mockStorage.set('aiKeyProvider', 'openai');
   };
 
+  it('lists the chat models the saved AI key can use', async () => {
+    useOpenAI();
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ data: [{ id: 'gpt-5' }, { id: 'tts-1' }] }) }));
+
+    expect(await serviceWorkerModule.handleGetAiModels()).toEqual({ success: true, models: [{ id: 'gpt-5', name: 'gpt-5' }] });
+  });
+
+  it('does not list models with a key saved for the other provider', async () => {
+    useOpenAI();
+    mockStorage.set('aiProvider', 'anthropic');
+
+    const result = await serviceWorkerModule.handleGetAiModels();
+
+    expect(result.success).toBe(false);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
   it('reads a table as written when no AI key is saved', async () => {
     await serviceWorkerModule.handlePlay({ tabId: 3, text: TABLE_TEXT, paragraphIndex: 0, section: SECTION });
 

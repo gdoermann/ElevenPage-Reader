@@ -4,6 +4,7 @@ import {
   SECTION_PROMPT,
   sectionMessages,
   transcribeSection,
+  listModels,
   createSectionTranscriber
 } from '../../src/background/section-transcripts.js';
 
@@ -143,7 +144,49 @@ describe('transcribeSection', () => {
 
     await expect(transcribeSection({
       provider: 'openai', apiKey: 'bad', model: 'gpt-5-mini', kind: 'table', text: TABLE, fetchImpl
-    })).rejects.toThrow(/401/);
+    })).rejects.toThrow('OpenAI did not accept this key');
+  });
+});
+
+describe('listModels', () => {
+  it('lists Claude models through the SDK', async () => {
+    const list = vi.fn(async () => ({ data: [
+      { id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5' },
+      { id: 'claude-sonnet-5-5', display_name: 'Claude Sonnet 5.5' }
+    ] }));
+    const factory = vi.fn(() => ({ models: { list } }));
+
+    const models = await listModels({ provider: 'anthropic', apiKey: 'k', createAnthropic: factory });
+
+    expect(models).toEqual([
+      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }
+    ]);
+    expect(factory).toHaveBeenCalledWith({ apiKey: 'k', dangerouslyAllowBrowser: true, maxRetries: 1 });
+    expect(list).toHaveBeenCalledWith({ limit: 100 });
+  });
+
+  it('lists OpenAI chat models only, newest name first', async () => {
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ data: [
+        { id: 'gpt-5-mini' }, { id: 'text-embedding-3-large' }, { id: 'gpt-5' },
+        { id: 'gpt-4o-realtime-preview' }, { id: 'o4-mini' }, { id: 'dall-e-3' }, { id: 'gpt-4o-mini-tts' }
+      ] })
+    }));
+
+    const models = await listModels({ provider: 'openai', apiKey: 'sk', fetchImpl });
+
+    expect(models.map(m => m.id)).toEqual(['o4-mini', 'gpt-5-mini', 'gpt-5']);
+    const [url, request] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://api.openai.com/v1/models');
+    expect(request.headers.authorization).toBe('Bearer sk');
+  });
+
+  it('says plainly when a key is not accepted', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: false, status: 401 }));
+
+    await expect(listModels({ provider: 'openai', apiKey: 'bad', fetchImpl })).rejects.toThrow('OpenAI did not accept this key');
   });
 });
 
@@ -191,10 +234,12 @@ describe('createSectionTranscriber', () => {
       providerSignal = signal;
       return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
     });
-    const { spokenText } = createSectionTranscriber({ storage: memoryStorage(configured), transcribe, timeoutMs: 20 });
+    const storage = memoryStorage(configured);
+    const { spokenText } = createSectionTranscriber({ storage, transcribe, timeoutMs: 20 });
 
     expect(await spokenText(TABLE, { kind: 'table' }, { signal: new AbortController().signal })).toEqual({ text: TABLE, transcribed: false });
     expect(providerSignal.aborted).toBe(true);
+    expect(storage.data.aiLastError.message).toMatch(/longer than 0.02 seconds/);
     warn.mockRestore();
   });
 
@@ -242,13 +287,24 @@ describe('createSectionTranscriber', () => {
     expect(storage.data.sectionTranscripts).toBeUndefined();
   });
 
-  it('reads the section as written when the AI call fails', async () => {
+  it('reads the section as written when the AI call fails, and records why', async () => {
     const transcribe = vi.fn(async () => { throw new Error('rate limited'); });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { spokenText } = createSectionTranscriber({ storage: memoryStorage(configured), transcribe });
+    const storage = memoryStorage(configured);
+    const { spokenText } = createSectionTranscriber({ storage, transcribe });
 
     expect(await spokenText(TABLE, { kind: 'table' })).toEqual({ text: TABLE, transcribed: false });
+    expect(storage.data.aiLastError).toEqual({ message: 'rate limited', at: expect.any(Number) });
     warn.mockRestore();
+  });
+
+  it('clears the recorded failure after a summary works', async () => {
+    const storage = memoryStorage({ ...configured, aiLastError: { message: 'old', at: 1 } });
+    const { spokenText } = createSectionTranscriber({ storage, transcribe: async () => 'Summary.' });
+
+    await spokenText(TABLE, { kind: 'table' });
+
+    expect(storage.data.aiLastError).toBeNull();
   });
 
   it('passes a cancelled request through instead of reading the section', async () => {

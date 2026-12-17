@@ -91,12 +91,33 @@
         <option value="openai">OpenAI key</option>
       </select>
       <div id="ai-fields" class="ai-fields" hidden>
-        <div class="input-group">
-          <input type="password" id="ai-key-input" placeholder="Paste your API key" autocomplete="off" spellcheck="false" aria-label="AI provider API key">
-          <button id="save-ai-key" class="btn btn-primary btn-small">Save</button>
+        <div id="ai-key-summary" class="key-summary" hidden>
+          <span class="field-label ai-key-label">API key</span>
+          <span class="key-saved">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L19 7"/></svg>
+            Saved
+          </span>
+          <button id="change-ai-key" class="link-btn" aria-expanded="false" aria-controls="ai-key-form">Change</button>
         </div>
-        <label for="ai-model-input" class="field-label">Model</label>
-        <input type="text" id="ai-model-input" autocomplete="off" spellcheck="false">
+        <div id="ai-key-form" class="key-form">
+          <label for="ai-key-input" class="field-label ai-key-label">API key</label>
+          <div class="input-group">
+            <input type="password" id="ai-key-input" placeholder="Paste your API key" autocomplete="off" spellcheck="false">
+            <button id="toggle-ai-key-visibility" class="icon-btn" title="Show or hide the key" aria-pressed="false">
+              <svg class="icon eye-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="icon eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+            </button>
+            <button id="save-ai-key" class="btn btn-primary btn-small">Save</button>
+          </div>
+          <a id="ai-key-help" class="help-link" target="_blank" rel="noopener noreferrer"></a>
+        </div>
+        <label for="ai-model-select" class="field-label">Model</label>
+        <div class="input-group">
+          <select id="ai-model-select" disabled></select>
+          <button id="refresh-ai-models" class="icon-btn" title="Refresh models">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9L4 9M4 4v5h5M4 13a8 8 0 0 0 14.9 3.9L20 15M20 20v-5h-5"/></svg>
+          </button>
+        </div>
         <p class="hint">Each table and card group is sent to this provider with up to 400 characters of the text before it, including the next one while the current one plays.</p>
       </div>
       <div id="ai-status" class="status-message"></div>
