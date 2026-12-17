@@ -119,12 +119,14 @@ class PopupController {
         STORAGE_KEYS.AUTO_START,
         STORAGE_KEYS.AI_PROVIDER,
         STORAGE_KEYS.AI_API_KEY,
+        STORAGE_KEYS.AI_KEY_PROVIDER,
         STORAGE_KEYS.AI_MODEL
       ]);
 
-      this.elements.aiProvider.value = result[STORAGE_KEYS.AI_PROVIDER] || 'off';
+      const aiProvider = result[STORAGE_KEYS.AI_PROVIDER] || 'off';
+      this.elements.aiProvider.value = aiProvider;
       this.elements.aiModelInput.value = result[STORAGE_KEYS.AI_MODEL] || '';
-      this.renderAiFields(Boolean(result[STORAGE_KEYS.AI_API_KEY]));
+      this.renderAiFields(Boolean(result[STORAGE_KEYS.AI_API_KEY]) && result[STORAGE_KEYS.AI_KEY_PROVIDER] === aiProvider);
 
       // Set before loadVoices so the dropdown can reselect it
       if (result[STORAGE_KEYS.SELECTED_VOICE_ID]) {
@@ -171,12 +173,12 @@ class PopupController {
 
   async saveAiProvider() {
     const provider = this.elements.aiProvider.value;
-    const stored = await chrome.storage.local.get([STORAGE_KEYS.AI_PROVIDER, STORAGE_KEYS.AI_API_KEY]);
-    const previous = stored[STORAGE_KEYS.AI_PROVIDER];
-    let keySaved = Boolean(stored[STORAGE_KEYS.AI_API_KEY]);
-    // A key or model for one provider does not work with the other
-    if (AI_DEFAULT_MODELS[provider] && AI_DEFAULT_MODELS[previous] && provider !== previous) {
-      await chrome.storage.local.remove([STORAGE_KEYS.AI_API_KEY, STORAGE_KEYS.AI_MODEL]);
+    const stored = await chrome.storage.local.get([STORAGE_KEYS.AI_API_KEY, STORAGE_KEYS.AI_KEY_PROVIDER]);
+    const owner = stored[STORAGE_KEYS.AI_KEY_PROVIDER];
+    let keySaved = Boolean(stored[STORAGE_KEYS.AI_API_KEY]) && owner === provider;
+    // A key or model for one provider must never be sent to the other
+    if (AI_DEFAULT_MODELS[provider] && stored[STORAGE_KEYS.AI_API_KEY] && owner !== provider) {
+      await chrome.storage.local.remove([STORAGE_KEYS.AI_API_KEY, STORAGE_KEYS.AI_KEY_PROVIDER, STORAGE_KEYS.AI_MODEL]);
       this.elements.aiModelInput.value = '';
       keySaved = false;
     }
@@ -190,7 +192,10 @@ class PopupController {
       this.showStatus(this.elements.aiStatus, 'Paste a key to save', 'info');
       return;
     }
-    await chrome.storage.local.set({ [STORAGE_KEYS.AI_API_KEY]: key });
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.AI_API_KEY]: key,
+      [STORAGE_KEYS.AI_KEY_PROVIDER]: this.elements.aiProvider.value
+    });
     this.renderAiFields(true);
     this.showStatus(this.elements.aiStatus, 'Key saved', 'success');
   }

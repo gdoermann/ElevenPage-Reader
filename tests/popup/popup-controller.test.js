@@ -247,6 +247,7 @@ describe('PopupController AI summaries', () => {
     await vi.waitFor(() => expect(saved().aiApiKey).toBe('sk-ant-secret'));
 
     expect(saved().aiProvider).toBe('anthropic');
+    expect(saved().aiKeyProvider).toBe('anthropic');
     expect(el('ai-fields').hidden).toBe(false);
     expect(el('ai-key-input').value).toBe('');
     expect(el('ai-key-input').placeholder).toMatch(/saved/i);
@@ -254,7 +255,7 @@ describe('PopupController AI summaries', () => {
   });
 
   it('shows saved settings when the popup reopens', async () => {
-    setup({ aiProvider: 'openai', aiApiKey: 'sk-test', aiModel: 'gpt-5' });
+    setup({ aiProvider: 'openai', aiApiKey: 'sk-test', aiKeyProvider: 'openai', aiModel: 'gpt-5' });
     const { PopupController } = await import('../../src/popup/popup.js');
 
     await new PopupController().init();
@@ -267,19 +268,43 @@ describe('PopupController AI summaries', () => {
   });
 
   it('drops the old key and model when switching to another provider', async () => {
-    setup({ aiProvider: 'openai', aiApiKey: 'sk-test', aiModel: 'gpt-5' });
+    setup({ aiProvider: 'openai', aiApiKey: 'sk-test', aiKeyProvider: 'openai', aiModel: 'gpt-5' });
     const { PopupController } = await import('../../src/popup/popup.js');
     await new PopupController().init();
 
     change('ai-provider', 'anthropic');
-    await vi.waitFor(() => expect(chrome.storage.local.remove).toHaveBeenCalledWith(['aiApiKey', 'aiModel']));
+    await vi.waitFor(() => expect(chrome.storage.local.remove).toHaveBeenCalledWith(['aiApiKey', 'aiKeyProvider', 'aiModel']));
 
     expect(el('ai-model-input').value).toBe('');
     expect(el('ai-key-input').placeholder).not.toMatch(/saved/i);
   });
 
+  it('drops the old key when switching to another provider through Off', async () => {
+    setup({ aiProvider: 'off', aiApiKey: 'sk-ant-secret', aiKeyProvider: 'anthropic', aiModel: 'claude-sonnet-5-5' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    change('ai-provider', 'openai');
+    await vi.waitFor(() => expect(chrome.storage.local.remove).toHaveBeenCalledWith(['aiApiKey', 'aiKeyProvider', 'aiModel']));
+
+    expect(el('ai-key-input').placeholder).not.toMatch(/saved/i);
+    expect(el('ai-model-input').value).toBe('');
+  });
+
+  it('shows the key as saved again when switching back to its provider', async () => {
+    setup({ aiProvider: 'off', aiApiKey: 'sk-ant-secret', aiKeyProvider: 'anthropic' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    change('ai-provider', 'anthropic');
+    await vi.waitFor(() => expect(saved().aiProvider).toBe('anthropic'));
+
+    expect(chrome.storage.local.remove).not.toHaveBeenCalled();
+    expect(el('ai-key-input').placeholder).toMatch(/saved/i);
+  });
+
   it('keeps the key when turned off', async () => {
-    setup({ aiProvider: 'openai', aiApiKey: 'sk-test' });
+    setup({ aiProvider: 'openai', aiApiKey: 'sk-test', aiKeyProvider: 'openai' });
     const { PopupController } = await import('../../src/popup/popup.js');
     await new PopupController().init();
 

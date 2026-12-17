@@ -159,6 +159,22 @@ const MIN_LOOSE_WORDS = 3;
 // Page text sent with a section so its summary can name the subject
 const SECTION_CONTEXT_CHARS = 400;
 
+// Loose text reads as a card group, and may be summarized, only when it is
+// at least this many lines and no line is longer than CARD_LINE_WORDS
+const CARD_MIN_LINES = 3;
+const CARD_LINE_WORDS = 10;
+
+/**
+ * 'group' for loose text made of short lines, such as metric cards; prose
+ * that only sits outside a paragraph element stays unmarked
+ * @param {Sentence[]} sentences
+ * @returns {'group'|undefined}
+ */
+function cardGroupKind(sentences) {
+  const short = sentences.every(sentence => splitIntoWords(sentence.text).length <= CARD_LINE_WORDS);
+  return sentences.length >= CARD_MIN_LINES && short ? 'group' : undefined;
+}
+
 const TEXT_NODE = 3;
 const SHOW_ELEMENT = 1;
 const SHOW_TEXT = 4;
@@ -471,7 +487,7 @@ function readableUnits(doc) {
     })),
     ...looseRegions(doc, view, rendered).map(element => ({
       element,
-      kind: 'group',
+      kind: cardGroupKind,
       indexer: range => buildTextIndex(range, { within: element, skip: CONTROL_SELECTOR, breakBetweenBlocks: true, visibleOnly: true }),
       minWords: MIN_LOOSE_WORDS
     }))
@@ -717,8 +733,9 @@ function rangesFromIndex(index, start, end) {
  * @param {Range} range
  * @param {Function} [indexer] - builds the text index for the range
  * @param {number} [minWords] - fewer words than this read as nothing
- * @param {'table'|'group'} [kind] - set for sections that are not prose:
- *   a data table, or a group of short lines such as metric cards
+ * @param {'table'|'group'|Function} [kind] - set for sections that are not
+ *   prose: a data table, or a group of short lines such as metric cards. A
+ *   function decides from the parsed sentences.
  * @returns {Paragraph|null} null when the range holds no readable text
  */
 function makeParagraph(element, range, indexer = buildTextIndex, minWords = 1, kind = undefined) {
@@ -726,13 +743,15 @@ function makeParagraph(element, range, indexer = buildTextIndex, minWords = 1, k
   if (!text || splitIntoWords(text).length < minWords) {
     return null;
   }
+  const sentences = parseSentences(text);
+  const resolvedKind = typeof kind === 'function' ? kind(sentences) : kind;
   return {
     element,
     range,
     text,
-    sentences: parseSentences(text),
+    sentences,
     buildIndex: () => indexer(range),
-    ...(kind && { kind })
+    ...(resolvedKind && { kind: resolvedKind })
   };
 }
 
@@ -871,7 +890,9 @@ function paragraphIndexAt(paragraphs, node) {
 function sectionOf(paragraphs, index) {
   const paragraph = paragraphs[index];
   if (!paragraph?.kind) return undefined;
-  const before = index > 0 ? paragraphs[index - 1].text : '';
+  const previous = paragraphs[index - 1];
+  // An editor block that holds the table also holds text after it
+  const before = previous && !previous.element.contains(paragraph.element) ? previous.text : '';
   return { kind: paragraph.kind, context: before.slice(-SECTION_CONTEXT_CHARS) };
 }
 

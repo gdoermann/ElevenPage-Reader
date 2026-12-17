@@ -403,6 +403,19 @@ describe('tables and loose text', () => {
     expect(parsePageContent(doc(html)).paragraphs.map(p => p.kind)).toEqual([undefined, 'group', 'table']);
   });
 
+  it('leaves prose outside paragraphs unmarked, so it is never summarized', () => {
+    const prose = 'This long sentence sits in a plain div instead of a paragraph element and should be read as written. '.repeat(3);
+    const html = `<main><div>${prose}</div><div><span style="display:block">Short line one</span><span style="display:block">Two words</span></div></main>`;
+
+    expect(parsePageContent(doc(html)).paragraphs.map(p => p.kind)).toEqual([undefined, undefined]);
+  });
+
+  it('gives no nearby text when the section sits inside the paragraph before it', () => {
+    const { paragraphs } = parsePageContent(doc(`<main><div data-node-view-content="">Before text. ${table} After text.</div></main>`));
+
+    expect(sectionOf(paragraphs, 1)).toEqual({ kind: 'table', context: '' });
+  });
+
   it('describes a table or card group with the text just before it', () => {
     const intro = 'Which option should we pick? '.repeat(20).trim();
     const { paragraphs } = parsePageContent(doc(`<main><p>${intro}</p>${table}<p>After.</p></main>`));

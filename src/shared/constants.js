@@ -66,6 +66,8 @@ export const STORAGE_KEYS = {
   // Optional AI summaries of tables and card groups
   AI_PROVIDER: 'aiProvider',
   AI_API_KEY: 'aiApiKey',
+  // The provider the saved key belongs to
+  AI_KEY_PROVIDER: 'aiKeyProvider',
   AI_MODEL: 'aiModel'
 };
 

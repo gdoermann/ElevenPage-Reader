@@ -2770,28 +2770,13 @@ describe('audio cache in playback', () => {
 
     it('of two overlapping paragraph jumps, the later one plays', async () => {
       await serviceWorkerModule.updatePlaybackState({ status: 'idle' });
-      // Hold every settings read so both jumps are reading settings at once
-      const held = [];
-      const get = chromeMock.storage.local.get.getMockImplementation();
-      chromeMock.storage.local.get.mockImplementation((keys, callback) => {
-        held.push({ release: () => get(keys, callback) });
-      });
-      const releaseUntil = async (count) => {
-        while (held.length < count) await tick();
-      };
 
       const older = serviceWorkerModule.handleJumpToParagraph({ tabId: 3, text: 'Older jump.', paragraphIndex: 1 });
       const newer = serviceWorkerModule.handleJumpToParagraph({ tabId: 3, text: 'Newer jump.', paragraphIndex: 2 });
-      await releaseUntil(2);
-      // The older jump finishes reading its settings first
-      held[0].release();
-      await releaseUntil(3);
-      held[2].release();
-      await tick();
-      chromeMock.storage.local.get.mockImplementation(get);
-      held[1].release();
-      await Promise.all([older, newer]);
+      const [olderResult] = await Promise.all([older, newer]);
 
+      expect(olderResult.success).toBe(false);
+      expect(ttsRequests).not.toContain('Older jump.');
       expect(serviceWorkerModule.getPlaybackState()).toMatchObject({ status: 'playing', currentParagraphIndex: 2 });
     });
 
@@ -3071,7 +3056,7 @@ describe('AI summaries for tables and cards', () => {
         return {
           ok: aiStatus === 200,
           status: aiStatus,
-          json: async () => ({ choices: [{ message: { content: 'Two options; B costs less.' } }] })
+          json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: 'Two options; B costs less.' } }] })
         };
       }
       const { text } = JSON.parse(init.body);
@@ -3094,6 +3079,7 @@ describe('AI summaries for tables and cards', () => {
   const useOpenAI = () => {
     mockStorage.set('aiProvider', 'openai');
     mockStorage.set('aiApiKey', 'sk-test');
+    mockStorage.set('aiKeyProvider', 'openai');
   };
 
   it('reads a table as written when no AI key is saved', async () => {
@@ -3134,6 +3120,19 @@ describe('AI summaries for tables and cards', () => {
     warn.mockRestore();
     expect(result.success).toBe(true);
     expect(ttsRequests).toEqual([otherTable]);
+  });
+
+  it('lets a Stop that arrives during a jump win', async () => {
+    useOpenAI();
+
+    const jump = serviceWorkerModule.handleJumpToParagraph({ tabId: 3, text: TABLE_TEXT, paragraphIndex: 1, section: SECTION });
+    await serviceWorkerModule.handleStop();
+    const result = await jump;
+
+    expect(result.success).toBe(false);
+    expect(serviceWorkerModule.getPlaybackState().status).toBe('idle');
+    expect(aiRequests).toEqual([]);
+    expect(ttsRequests).toEqual([]);
   });
 
   it('summarizes the next section during auto-continue', async () => {

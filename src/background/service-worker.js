@@ -151,8 +151,14 @@ let audioCache = createAudioCache();
 
 const sectionTranscriber = createSectionTranscriber({
   storage: {
-    get: (keys) => new Promise(resolve => chrome.storage.local.get(keys, resolve)),
-    set: (items) => new Promise(resolve => chrome.storage.local.set(items, resolve))
+    get: (keys) => new Promise((resolve, reject) => chrome.storage.local.get(keys, (result) => {
+      if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
+      else resolve(result ?? {});
+    })),
+    set: (items) => new Promise((resolve, reject) => chrome.storage.local.set(items, () => {
+      if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
+      else resolve();
+    }))
   }
 });
 
@@ -741,8 +747,14 @@ async function handleJumpToParagraph(payload) {
   // since the user is manually jumping to a different paragraph
   clearPreloadState();
 
-  // Stop current playback first
-  await handleStop();
+  // Stop current playback first. A Stop or newer play that arrives while
+  // this one cleans up wins over the jump.
+  const stopped = handleStop();
+  const generation = playbackGeneration;
+  await stopped;
+  if (generation !== playbackGeneration) {
+    return { success: false, error: 'Superseded by a newer request' };
+  }
 
   // Start playing from the new paragraph
   return handlePlay(payload);

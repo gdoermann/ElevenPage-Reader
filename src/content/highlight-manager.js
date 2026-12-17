@@ -90,14 +90,15 @@ class HighlightManager {
     const paragraph = this.parsedContent?.paragraphs[paragraphIndex];
     if (!paragraph) return;
 
-    const ranges = this._ranges(paragraphIndex, 0, paragraph.text.length);
+    // One range over the section: its words are not spoken one by one
+    const ranges = [paragraph.range || rangeForElement(paragraph.element)];
     setHighlight(SENTENCE_HIGHLIGHT_NAME, ranges);
     setHighlight(WORD_HIGHLIGHT_NAME, []);
     this.currentParagraphIndex = paragraphIndex;
     this.currentSentenceIndex = -1;
     this.currentWordIndex = -1;
 
-    if (ranges.length > 0) this._scrollIntoViewIfNeeded(ranges[0]);
+    this._scrollIntoViewIfNeeded(ranges[0]);
   }
 
   /**
