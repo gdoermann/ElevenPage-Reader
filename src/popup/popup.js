@@ -278,6 +278,11 @@ class PopupController {
       this.showStatus(this.elements.aiStatus, 'Paste a key to save', 'info');
       return;
     }
+    // Subscription tokens are for Claude's own apps; extensions need a Console API key
+    if (this.elements.aiProvider.value === 'anthropic' && key.startsWith('sk-ant-oat')) {
+      this.showStatus(this.elements.aiStatus, 'This is a Claude subscription token. Create an API key in the Claude Console and paste that instead.', 'error');
+      return;
+    }
     await chrome.storage.local.set({
       [STORAGE_KEYS.AI_API_KEY]: key,
       [STORAGE_KEYS.AI_KEY_PROVIDER]: this.elements.aiProvider.value,

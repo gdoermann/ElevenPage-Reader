@@ -52,6 +52,9 @@ const PROVIDER_NAMES = { anthropic: 'Anthropic', openai: 'OpenAI' };
  */
 function providerError(provider, status, fallback) {
   const name = PROVIDER_NAMES[provider] || provider;
+  if (/CORS requests are not allowed for this Organization/i.test(fallback)) {
+    return new Error(`Your ${name} organization does not allow requests from a browser extension. Use an API key from an organization that does.`);
+  }
   if (status === 401 || status === 403) return new Error(`${name} did not accept this key`);
   if (status === 404) return new Error(`${name} does not offer this model to this key`);
   if (status === 429) return new Error(`${name} is limiting requests from this key`);
@@ -78,7 +81,7 @@ async function listModels({
       const page = await client.models.list({ limit: 100 });
       return page.data.map(model => ({ id: model.id, name: model.display_name || model.id }));
     } catch (error) {
-      throw providerError(provider, error.status, error.message);
+      throw providerError(provider, error.status, error.error?.error?.message || error.message);
     }
   }
   if (provider === 'openai') {
@@ -157,7 +160,7 @@ async function transcribeSection({
         : await client.messages.create(params, { signal });
     } catch (error) {
       if (signal?.aborted) throw error;
-      throw providerError(provider, error.status, error.message);
+      throw providerError(provider, error.status, error.error?.error?.message || error.message);
     }
     if (response.stop_reason === 'refusal') {
       throw new Error('The model declined to summarize this section');

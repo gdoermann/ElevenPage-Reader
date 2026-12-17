@@ -148,6 +148,20 @@ describe('transcribeSection', () => {
   });
 });
 
+describe('provider errors', () => {
+  it('says plainly when the Anthropic organization blocks browser requests', async () => {
+    const error = Object.assign(new Error('401 ...'), {
+      status: 401,
+      error: { type: 'error', error: { type: 'authentication_error', message: 'CORS requests are not allowed for this Organization because of its settings.' } }
+    });
+    const createAnthropic = () => ({ messages: { create: async () => { throw error; } }, beta: { messages: { create: async () => { throw error; } } } });
+
+    await expect(transcribeSection({
+      provider: 'anthropic', apiKey: 'k', model: 'claude-opus-5-5', kind: 'table', text: TABLE, createAnthropic
+    })).rejects.toThrow('Your Anthropic organization does not allow requests from a browser extension. Use an API key from an organization that does.');
+  });
+});
+
 describe('listModels', () => {
   it('lists Claude models through the SDK', async () => {
     const list = vi.fn(async () => ({ data: [

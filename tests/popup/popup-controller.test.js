@@ -269,6 +269,18 @@ describe('PopupController AI summaries', () => {
     expect(el('change-ai-key').getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('refuses a Claude subscription token, which only works in Claude apps', async () => {
+    setup({ aiProvider: 'anthropic' });
+    const { PopupController } = await import('../../src/popup/popup.js');
+    await new PopupController().init();
+
+    el('ai-key-input').value = 'sk-ant-oat01-abc';
+    el('save-ai-key').click();
+
+    await vi.waitFor(() => expect(el('ai-status').textContent).toMatch(/subscription token/));
+    expect(saved().aiApiKey).toBeUndefined();
+  });
+
   it('loads the models the saved key can use, and keeps the saved model selected', async () => {
     setup({ aiProvider: 'anthropic', aiApiKey: 'k', aiKeyProvider: 'anthropic', aiModel: 'claude-sonnet-5-5' });
     aiModelReplies({ success: true, models: [
