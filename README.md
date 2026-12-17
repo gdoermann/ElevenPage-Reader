@@ -4,7 +4,7 @@
 
 ## **🎬 Demo**
 
-https://github.com/user-attachments/assets/784adede-c20d-409e-a711-d525252eec8e
+https://github.com/user-attachments/assets/21711533-428c-4e67-a329-753ea5aace73
 
 ## **✨ Features**
 
