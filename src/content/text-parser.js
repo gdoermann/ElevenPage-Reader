@@ -1,4 +1,4 @@
-// ElevenPage Reader - Text Parser
+// Narratable - Text Parser
 // Extracts and prepares text content for TTS and highlighting
 
 /**

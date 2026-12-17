@@ -1,4 +1,4 @@
-// ElevenPage Reader - Highlight Manager
+// Narratable - Highlight Manager
 // Manages visual highlighting synchronized with audio playback.
 // Highlights are CSS Custom Highlight API ranges: the page DOM is never
 // modified, so editors such as ProseMirror never see a change to save.

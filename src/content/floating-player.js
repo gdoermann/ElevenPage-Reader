@@ -1,4 +1,4 @@
-// ElevenPage Reader - Floating Player
+// Narratable - Floating Player
 // A tall control column. It starts as a small tab docked to the right edge
 // so it never covers the page, opens into a column, and can pop out into a
 // card that is dragged anywhere.
@@ -77,7 +77,7 @@ class FloatingPlayer {
     container.className = 'elevenlabs-floating-player';
     container.id = 'elevenlabs-floating-player';
 
-    this.tabButton = this.button('elevenlabs-fp-tab', ICONS.play, 'Open ElevenPage Reader', () => this.open());
+    this.tabButton = this.button('elevenlabs-fp-tab', ICONS.play, 'Open Narratable', () => this.open());
     container.appendChild(this.tabButton);
 
     const panel = document.createElement('div');
@@ -231,7 +231,7 @@ class FloatingPlayer {
         this.applyLayout();
       }
     } catch (error) {
-      console.warn('ElevenPage Reader: could not load player layout', error);
+      console.warn('Narratable: could not load player layout', error);
     }
   }
 

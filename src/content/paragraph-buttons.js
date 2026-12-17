@@ -1,4 +1,4 @@
-// ElevenPage Reader - Paragraph Buttons
+// Narratable - Paragraph Buttons
 // Shows a single floating play button next to the paragraph under the cursor.
 // The button is one element appended to document.body and repositioned on
 // hover — nothing in the page's own DOM is wrapped, reparented, or rewritten.
@@ -80,7 +80,7 @@ async function handleButtonClick(event) {
   const paragraphIndex = parseInt(button.getAttribute(PARAGRAPH_INDEX_ATTR), 10);
 
   if (isNaN(paragraphIndex) || !paragraphsData || !paragraphsData[paragraphIndex]) {
-    console.error('ElevenPage Reader: Invalid paragraph index');
+    console.error('Narratable: Invalid paragraph index');
     return;
   }
 
@@ -89,7 +89,7 @@ async function handleButtonClick(event) {
   const { text } = paragraph;
 
   if (!text || text.trim().length === 0) {
-    console.error('ElevenPage Reader: No text content in paragraph');
+    console.error('Narratable: No text content in paragraph');
     return;
   }
 
@@ -105,10 +105,10 @@ async function handleButtonClick(event) {
     });
 
     if (!response.success) {
-      console.error('ElevenPage Reader: Failed to start playback:', response.error);
+      console.error('Narratable: Failed to start playback:', response.error);
     }
   } catch (error) {
-    console.error('ElevenPage Reader: Error sending message:', error);
+    console.error('Narratable: Error sending message:', error);
   }
 }
 

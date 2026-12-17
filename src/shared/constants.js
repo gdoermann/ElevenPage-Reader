@@ -1,4 +1,4 @@
-// ElevenPage Reader - Shared Constants
+// Narratable - Shared Constants
 // Single source of truth for message types, playback status values, and
 // storage keys used by the service worker, content scripts, popup, and lib.
 

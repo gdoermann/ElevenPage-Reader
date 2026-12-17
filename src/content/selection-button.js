@@ -1,4 +1,4 @@
-// ElevenPage Reader - Selection Button
+// Narratable - Selection Button
 // Shows a play button beside selected text. Like the paragraph button, it is
 // one element under document.body; the page's own DOM is never changed.
 

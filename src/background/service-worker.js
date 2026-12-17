@@ -1,4 +1,4 @@
-// ElevenPage Reader - Service Worker
+// Narratable - Service Worker
 // Handles ElevenLabs API communication, audio management, and global state
 
 import { MessageType, PlaybackStatus, STORAGE_KEYS, DEFAULTS } from '../shared/constants.js';
@@ -305,7 +305,7 @@ async function sessionGet(keys) {
   try {
     return await chrome.storage.session.get(keys);
   } catch (e) {
-    console.warn('ElevenPage Reader: Failed to read session state:', e);
+    console.warn('Narratable: Failed to read session state:', e);
     return {};
   }
 }
@@ -321,7 +321,7 @@ async function sessionSet(items) {
   try {
     await chrome.storage.session.set(items);
   } catch (e) {
-    console.warn('ElevenPage Reader: Failed to persist session state:', e);
+    console.warn('Narratable: Failed to persist session state:', e);
   }
 }
 
@@ -387,7 +387,7 @@ async function restoreState() {
     }
   }
 
-  console.log('ElevenPage Reader service worker initialized:', playbackState.status,
+  console.log('Narratable service worker initialized:', playbackState.status,
     'speed:', playbackState.speed, 'autoContinue:', playbackState.autoContinue);
 }
 
@@ -1499,7 +1499,7 @@ chrome.commands.onCommand.addListener(handleCommand);
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   await stateReady;
   if (tabId === audioContext.tabId) {
-    console.log('ElevenPage Reader: Active tab closed, stopping playback');
+    console.log('Narratable: Active tab closed, stopping playback');
     handleStop();
   }
 });
@@ -1510,7 +1510,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   await stateReady;
   if (tabId === audioContext.tabId && changeInfo.status === 'loading') {
-    console.log('ElevenPage Reader: Active tab navigating, stopping playback');
+    console.log('Narratable: Active tab navigating, stopping playback');
     handleStop();
   }
 });

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "ElevenPage Reader",
-  "version": "1.1.1",
-  "description": "Convert web pages to audio using ElevenLabs AI voices with synchronized highlighting",
+  "name": "Narratable",
+  "version": "2.0.0",
+  "description": "Read web pages aloud with ElevenLabs voices and synchronized highlighting. Tables and cards become spoken summaries.",
   "minimum_chrome_version": "116",
 
   "permissions": [

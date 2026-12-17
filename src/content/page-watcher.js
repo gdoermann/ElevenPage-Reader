@@ -1,4 +1,4 @@
-// ElevenPage Reader - Page Watcher
+// Narratable - Page Watcher
 // Single-page apps render and re-render their text after
 // the content script starts, so paragraphs are re-read when the page settles.
 

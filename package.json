@@ -1,7 +1,7 @@
 {
-  "name": "elevenpage-reader",
-  "version": "1.1.1",
-  "description": "Chrome Extension that converts web pages to audio using ElevenLabs AI voices",
+  "name": "narratable",
+  "version": "2.0.0",
+  "description": "Chrome extension that reads web pages aloud with ElevenLabs voices, and turns tables and cards into spoken summaries",
   "type": "module",
   "scripts": {
     "build": "node esbuild.config.js",

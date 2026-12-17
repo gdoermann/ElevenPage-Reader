@@ -1,4 +1,4 @@
-// ElevenPage Reader - spoken summaries of tables and card groups
+// Narratable - spoken summaries of tables and card groups
 //
 // Text that is not prose, such as a table or a row of metric cards, is hard
 // to follow when read aloud as written. When the user has saved an
@@ -254,7 +254,7 @@ function createSectionTranscriber({ storage, transcribe = transcribeSection, tim
       return spoken ? { text: spoken, transcribed: true } : { text, transcribed: false };
     } catch (error) {
       if (signal?.aborted) throw error;
-      console.warn('ElevenPage Reader: could not summarize a section, reading it as written:', error.message);
+      console.warn('Narratable: could not summarize a section, reading it as written:', error.message);
       // Shown in the popup, so a bad key or model does not fail silently
       try {
         await storage.set({ [STORAGE_KEYS.AI_LAST_ERROR]: { message: error.message, at: Date.now() } });
@@ -302,7 +302,7 @@ function createSectionTranscriber({ storage, transcribe = transcribeSection, tim
     }
 
     if (persist) {
-      await store(key, spoken).catch(error => console.warn('ElevenPage Reader: could not cache a summary:', error.message));
+      await store(key, spoken).catch(error => console.warn('Narratable: could not cache a summary:', error.message));
     } else {
       memory.set(key, spoken);
     }
