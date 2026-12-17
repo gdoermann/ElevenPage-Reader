@@ -156,6 +156,9 @@ const CONTENT_ROOT_SELECTOR = 'article, main, [role="main"]';
 // Loose text shorter than this is a label, not something to read
 const MIN_LOOSE_WORDS = 3;
 
+// Page text sent with a section so its summary can name the subject
+const SECTION_CONTEXT_CHARS = 400;
+
 const TEXT_NODE = 3;
 const SHOW_ELEMENT = 1;
 const SHOW_TEXT = 4;
@@ -858,8 +861,23 @@ function paragraphIndexAt(paragraphs, node) {
 }
 
 // Export for use in other modules
+/**
+ * What the background needs to summarize a table or card group: its kind
+ * and the page text just before it, so a summary can name its subject
+ * @param {Paragraph[]} paragraphs
+ * @param {number} index
+ * @returns {{kind: 'table'|'group', context: string}|undefined} undefined for prose
+ */
+function sectionOf(paragraphs, index) {
+  const paragraph = paragraphs[index];
+  if (!paragraph?.kind) return undefined;
+  const before = index > 0 ? paragraphs[index - 1].text : '';
+  return { kind: paragraph.kind, context: before.slice(-SECTION_CONTEXT_CHARS) };
+}
+
 export {
   parsePageContent,
+  sectionOf,
   parseRange,
   buildTextIndex,
   buildTableIndex,

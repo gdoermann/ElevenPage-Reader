@@ -4,6 +4,7 @@
 // hover — nothing in the page's own DOM is wrapped, reparented, or rewritten.
 
 import { MessageType } from '../shared/constants.js';
+import { sectionOf } from './text-parser.js';
 
 /**
  * CSS class for the hover play button
@@ -98,7 +99,8 @@ async function handleButtonClick(event) {
       type: MessageType.JUMP_TO_PARAGRAPH,
       payload: {
         paragraphIndex,
-        text
+        text,
+        section: sectionOf(paragraphsData, paragraphIndex)
       }
     });
 

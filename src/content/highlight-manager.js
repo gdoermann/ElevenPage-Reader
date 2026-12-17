@@ -82,6 +82,25 @@ class HighlightManager {
   }
 
   /**
+   * Highlights a whole paragraph, such as a table read as a summary
+   * @param {number} paragraphIndex
+   */
+  highlightParagraph(paragraphIndex) {
+    if (paragraphIndex === this.currentParagraphIndex && this.currentSentenceIndex === -1) return;
+    const paragraph = this.parsedContent?.paragraphs[paragraphIndex];
+    if (!paragraph) return;
+
+    const ranges = this._ranges(paragraphIndex, 0, paragraph.text.length);
+    setHighlight(SENTENCE_HIGHLIGHT_NAME, ranges);
+    setHighlight(WORD_HIGHLIGHT_NAME, []);
+    this.currentParagraphIndex = paragraphIndex;
+    this.currentSentenceIndex = -1;
+    this.currentWordIndex = -1;
+
+    if (ranges.length > 0) this._scrollIntoViewIfNeeded(ranges[0]);
+  }
+
+  /**
    * Highlights a word at the given indices
    * @param {number} paragraphIndex - Index of the paragraph
    * @param {number} sentenceIndex - Index of the sentence within the paragraph
@@ -123,6 +142,12 @@ class HighlightManager {
    */
   updateFromTimestamp(currentTime, alignmentData, paragraphOffset = 0) {
     if (!alignmentData || !this.parsedContent) {
+      return;
+    }
+
+    // A spoken summary does not follow the page word for word
+    if (alignmentData.sectionSummary) {
+      this.highlightParagraph(paragraphOffset);
       return;
     }
 

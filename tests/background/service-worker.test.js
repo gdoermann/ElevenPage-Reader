@@ -3049,3 +3049,111 @@ describe('right-click menu', () => {
     expect(tabMessages).toContainEqual({ tabId: 6, message: { type: 'startReading', payload: { from: 'contextTarget' } } });
   });
 });
+
+describe('AI summaries for tables and cards', () => {
+  const TABLE_TEXT = 'Option: A; Cost: High. Option: B; Cost: Low.';
+  const SECTION = { kind: 'table', context: 'Which option should we pick?' };
+  let ttsRequests;
+  let aiRequests;
+  let aiStatus;
+
+  beforeEach(async () => {
+    await serviceWorkerModule.handleStop();
+    mockStorage.clear();
+    mockStorage.set('apiKey', 'test-key');
+    mockStorage.set('selectedVoiceId', 'voice-1');
+    ttsRequests = [];
+    aiRequests = [];
+    aiStatus = 200;
+    globalThis.fetch = vi.fn(async (url, init) => {
+      if (url.startsWith('https://api.openai.com/')) {
+        aiRequests.push(JSON.parse(init.body));
+        return {
+          ok: aiStatus === 200,
+          status: aiStatus,
+          json: async () => ({ choices: [{ message: { content: 'Two options; B costs less.' } }] })
+        };
+      }
+      const { text } = JSON.parse(init.body);
+      ttsRequests.push(text);
+      const chars = [...text];
+      return {
+        ok: true,
+        text: async () => JSON.stringify({
+          audio_base64: 'QUJD',
+          alignment: {
+            characters: chars,
+            character_start_times_seconds: chars.map((_, i) => i * 0.1),
+            character_end_times_seconds: chars.map((_, i) => (i + 1) * 0.1)
+          }
+        })
+      };
+    });
+  });
+
+  const useOpenAI = () => {
+    mockStorage.set('aiProvider', 'openai');
+    mockStorage.set('aiApiKey', 'sk-test');
+  };
+
+  it('reads a table as written when no AI key is saved', async () => {
+    await serviceWorkerModule.handlePlay({ tabId: 3, text: TABLE_TEXT, paragraphIndex: 0, section: SECTION });
+
+    expect(ttsRequests).toEqual([TABLE_TEXT]);
+    expect(aiRequests).toEqual([]);
+  });
+
+  it('speaks the summary of a table when an AI key is saved', async () => {
+    useOpenAI();
+
+    const result = await serviceWorkerModule.handlePlay({ tabId: 3, text: TABLE_TEXT, paragraphIndex: 0, section: SECTION });
+
+    expect(result.success).toBe(true);
+    expect(ttsRequests).toEqual(['Two options; B costs less.']);
+    expect(aiRequests[0].messages[1].content).toContain(TABLE_TEXT);
+    expect(aiRequests[0].messages[1].content).toContain('Which option should we pick?');
+  });
+
+  it('never sends prose to the AI provider', async () => {
+    useOpenAI();
+
+    await serviceWorkerModule.handlePlay({ tabId: 3, text: 'Plain prose paragraph.', paragraphIndex: 0 });
+
+    expect(aiRequests).toEqual([]);
+    expect(ttsRequests).toEqual(['Plain prose paragraph.']);
+  });
+
+  it('reads the table as written when the AI call fails', async () => {
+    useOpenAI();
+    aiStatus = 500;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const otherTable = 'Option: C; Cost: None.';
+
+    const result = await serviceWorkerModule.handlePlay({ tabId: 3, text: otherTable, paragraphIndex: 0, section: SECTION });
+
+    warn.mockRestore();
+    expect(result.success).toBe(true);
+    expect(ttsRequests).toEqual([otherTable]);
+  });
+
+  it('summarizes the next section during auto-continue', async () => {
+    useOpenAI();
+    await serviceWorkerModule.handleSetAutoContinue({ autoContinue: true });
+    serviceWorkerModule.setAudioContextTabId(3);
+    serviceWorkerModule.setAudioCache({ get: async () => null, put: async () => {} });
+    const sendToTab = chromeMock.tabs.sendMessage.getMockImplementation();
+    chromeMock.tabs.sendMessage.mockImplementation((tabId, message) => (message.type === 'getNextParagraph'
+      ? Promise.resolve({ success: true, text: TABLE_TEXT, paragraphIndex: 1, section: SECTION })
+      : sendToTab(tabId, message)));
+
+    try {
+      await serviceWorkerModule.requestNextParagraph(1);
+    } finally {
+      chromeMock.tabs.sendMessage.mockImplementation(sendToTab);
+      serviceWorkerModule.setAudioCache(undefined);
+    }
+
+    expect(ttsRequests[0]).toBe('Two options; B costs less.');
+    expect(ttsRequests).not.toContain(TABLE_TEXT);
+  });
+});

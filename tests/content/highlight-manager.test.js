@@ -95,6 +95,21 @@ describe('HighlightManager', () => {
     expect(highlighted(SENTENCE_HIGHLIGHT_NAME).join('|')).not.toContain('Sort');
   });
 
+  it('highlights a whole section while its spoken summary plays', () => {
+    const { highlightManager } = setup(
+      '<p>Intro words here.</p><table><thead><tr><th>Item</th></tr></thead><tbody><tr><td>Apple</td></tr><tr><td>Pear</td></tr></tbody></table>'
+    );
+    const summary = { characters: [...'Two fruits.'], character_start_times_seconds: [...'Two fruits.'].map((_, i) => i / 10), character_end_times_seconds: [...'Two fruits.'].map((_, i) => (i + 1) / 10), sectionSummary: true };
+
+    highlightManager.updateFromTimestamp(0.5, summary, 1);
+
+    const ranges = highlighted(SENTENCE_HIGHLIGHT_NAME).join('|');
+    expect(ranges).toContain('Apple');
+    expect(ranges).toContain('Pear');
+    expect(ranges).not.toContain('Intro');
+    expect(highlighted(WORD_HIGHLIGHT_NAME)).toEqual([]);
+  });
+
   it('keeps exactly one word and one sentence highlighted', () => {
     const { highlightManager } = setup('<p>One two. Three four.</p>');
 

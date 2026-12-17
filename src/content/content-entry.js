@@ -1,7 +1,7 @@
 // ElevenPage Reader - Content Script Entry Point
 // This file is bundled by esbuild into dist/content.js
 
-import { parsePageContent, parseRange, paragraphIndexAt } from './text-parser.js';
+import { parsePageContent, parseRange, paragraphIndexAt, sectionOf } from './text-parser.js';
 
 import { HighlightManager } from './highlight-manager.js';
 import { injectButtons, removeButtons } from './paragraph-buttons.js';
@@ -198,7 +198,7 @@ async function playRange(range) {
   });
   await sendMessage({
     type: MessageType.JUMP_TO_PARAGRAPH,
-    payload: { paragraphIndex: 0, text: selection.paragraphs[0].text }
+    payload: { paragraphIndex: 0, text: selection.paragraphs[0].text, section: sectionOf(selection.paragraphs, 0) }
   });
   return true;
 }
@@ -262,7 +262,7 @@ async function startReading({ from, selectionText } = {}) {
   // and its reply can arrive first.
   sendMessage({
     type: MessageType.JUMP_TO_PARAGRAPH,
-    payload: { paragraphIndex, text: paragraphs[paragraphIndex].text }
+    payload: { paragraphIndex, text: paragraphs[paragraphIndex].text, section: sectionOf(paragraphs, paragraphIndex) }
   });
   return { success: true };
 }
@@ -354,7 +354,7 @@ function handleGetNextParagraph(message) {
     return { success: false, error: 'Paragraph has no text content' };
   }
 
-  return { success: true, text, paragraphIndex };
+  return { success: true, text, paragraphIndex, section: sectionOf(paragraphs, paragraphIndex) };
 }
 
 function handlePlaybackStateChange(message) {

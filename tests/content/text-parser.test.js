@@ -18,7 +18,8 @@ import {
   splitIntoWords,
   getTextContent,
   escapeHtml,
-  paragraphIndexAt
+  paragraphIndexAt,
+  sectionOf
 } from '../../src/content/text-parser.js';
 
 /**
@@ -400,6 +401,16 @@ describe('tables and loose text', () => {
     const html = `<main><p>Intro.</p>${card('2', 'CRMs on the new flow', 'Still on the old path')}${table}</main>`;
 
     expect(parsePageContent(doc(html)).paragraphs.map(p => p.kind)).toEqual([undefined, 'group', 'table']);
+  });
+
+  it('describes a table or card group with the text just before it', () => {
+    const intro = 'Which option should we pick? '.repeat(20).trim();
+    const { paragraphs } = parsePageContent(doc(`<main><p>${intro}</p>${table}<p>After.</p></main>`));
+
+    expect(sectionOf(paragraphs, 0)).toBeUndefined();
+    expect(sectionOf(paragraphs, 2)).toBeUndefined();
+    expect(sectionOf(paragraphs, 1)).toEqual({ kind: 'table', context: intro.slice(-400) });
+    expect(sectionOf(paragraphs.slice(1), 0)).toEqual({ kind: 'table', context: '' });
   });
 
   it('reads a table without headers cell by cell, row by row', () => {
